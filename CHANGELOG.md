@@ -24,7 +24,7 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 
 - Buttons that can't be pressed, like the Save button with no tokens selected, no longer light up on hover.
 - A save changed after it was rolled (advantage, a reroll, Legendary Resistance) now changes the damage it takes in the Apply tray: half on a success.
-- In a save card's Apply tray, a target that hasn't saved yet shows an hourglass instead of its damage, and one whose save is still rolling a rolling die; meanwhile no multiplier shows pressed. Selected tokens that aren't targets keep their damage.
+- In a save card's Apply tray, a target that hasn't saved yet shows an hourglass instead of its damage, and one whose save is still rolling a rolling die; meanwhile no multiplier shows pressed. The same goes for the pane a target opens. Selected tokens that aren't targets keep their damage.
 - Tokens that save at the same time, untargeted, all join the card's targets.
 - Advantage and disadvantage can be switched while the first d20 is still rolling; the result shows when both dice land (Dice So Nice rolls the second die after the first).
 - The advantage, disadvantage and critical toggles no longer fade in again, or vanish while new dice roll, after a click.

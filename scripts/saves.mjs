@@ -189,9 +189,9 @@ const ROLLING = '<i class="fa-solid fa-dice-d20 steady-rolls-spinner" inert></i>
 /**
  * recorded-targets:build, caught on the way down as it doesn't bubble: in the Apply tray of a save
  * card's damage, the amounts of a target that hasn't rolled its save show an hourglass, and of one
- * whose save still rolls a tumbling die; then no multiplier shows pressed. A full amount would be
- * wrong before the save, and either would tell who saved. Drawn again as saves are made and land
- * (strikes.mjs, refreshCards).
+ * whose save still rolls a tumbling die, in the pill and in the pane it opens; then no multiplier
+ * shows pressed. A full amount would be wrong before the save, and either would tell who saved.
+ * Drawn again as saves are made and land (strikes.mjs, refreshCards).
  */
 export function maskSaveOutcomes(event) {
   const list = event.target;
@@ -202,18 +202,49 @@ export function maskSaveOutcomes(event) {
   const rolling = new Set(card.getAssociatedRolls("save").filter(isRolling).map(rollerOf));
   // Only the card's targets have a save to wait for: others (Selected) keep their amounts.
   const waiting = new Set(card.system.targets.flatMap(t => [t.token, t.actor]).filter(uuid => uuid && !rolled.has(uuid)));
+  const iconFor = uuids => (uuids.some(uuid => waiting.has(uuid)) ? PENDING
+    : (uuids.some(uuid => rolling.has(uuid)) ? ROLLING : null));
   let masked = false;
   for ( const pill of list.querySelectorAll("target-pill") ) {
-    const uuids = Array.from(pill.querySelectorAll("option"), o => o.value);
-    const icon = uuids.some(uuid => waiting.has(uuid)) ? PENDING : (uuids.some(uuid => rolling.has(uuid)) ? ROLLING : null);
+    const icon = iconFor(pill.targets);
     if ( !icon ) continue;
     masked = true;
     for ( const value of pill.querySelectorAll(".calculated .value") ) value.innerHTML = icon;
+    maskPane(pill, iconFor);
   }
   // dnd5e presses the multipliers in use once the event reaches the list, after this.
   if ( masked ) queueMicrotask(() => {
     for ( const button of tray.querySelectorAll(".multiplier-row .multiplier-button") ) button.ariaPressed = "false";
   });
+}
+
+/**
+ * The pane a masked pill opens, which dnd5e builds itself, again on each click in it: masked the
+ * same way, its total and each target's, nothing pressed. It shows the target opened from its list
+ * (a back button shows), or the pill's.
+ */
+function maskPane(pill, iconFor) {
+  const { onBuildPane, onBuildMenuEntry, onEntryClick } = pill;
+  let opened;
+  pill.onEntryClick = (p, event) => {
+    opened = event.target.closest("[data-uuid]")?.dataset.uuid ?? opened;
+    return onEntryClick(p, event);
+  };
+  pill.onBuildPane = (p, pane) => {
+    onBuildPane(p, pane);
+    const back = pane.querySelector(".menu-header .back");
+    const icon = iconFor((back && !back.hidden && opened) ? [opened] : p.targets);
+    if ( !icon ) return;
+    pane.querySelector(".menu-header .calculated").innerHTML = icon;
+    for ( const button of pane.querySelectorAll(".multiplier-button") ) button.ariaPressed = "false";
+  };
+  pill.onBuildMenuEntry = (p, entry) => {
+    const li = onBuildMenuEntry(p, entry);
+    const icon = li && iconFor([entry.uuid]);
+    if ( icon ) li.querySelector(".calculated").innerHTML = icon;
+    return li;
+  };
+  pill.buildPane();
 }
 
 /* -------------------------------------------- */
