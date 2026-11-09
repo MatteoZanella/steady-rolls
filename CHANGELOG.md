@@ -20,6 +20,10 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Cards follow your targets: changing your targets changes them on the newest card you made, its attack (hit or miss recomputed) and its damage, until you make another card. Once damage is applied from it, untargeting removes no one, and tokens you target are added only for now: when you make another card, they leave the old one unless they took damage from it (or saved, on a save card). A client setting turns it off.
 - In the Apply tray, a mark on each target that took damage from that card, with the amount; its owner can click it to undo that damage. Undo takes back the hit-point changes, so damage or healing from elsewhere since stays.
 
+### Changed
+
+- Verified on Foundry 14.370.
+
 ### Fixed
 
 - Buttons that can't be pressed, like the Save button with no tokens selected, no longer light up on hover.
