@@ -10,7 +10,7 @@
  */
 import { MODULE_ID, TEMPLATES } from "./common.mjs";
 import { diceLanded } from "./dice.mjs";
-import { rememberBreakdown, replaceRoll } from "./modes.mjs";
+import { replaceRoll } from "./modes.mjs";
 import { buildSame, canChange, dieOf, evaluateWith, locateResults, rebuildKind, resultAt } from "./rebuild.mjs";
 
 /** Message type of the info card. */
@@ -118,7 +118,6 @@ function asButton(item, className, label, action) {
 
 /** Roll one die of a message's roll again; its new result is used. Then post the info card. */
 async function reroll(message, rollIndex, key, index) {
-  rememberBreakdown();
   let entry;
   const done = await replaceRoll(message, rollIndex, "reroll", async old => {
     const result = resultAt(old, key, index);
@@ -153,7 +152,6 @@ async function reroll(message, rollIndex, key, index) {
  * it, as they replaced values that came after. Only while the die shows its last reroll's value.
  */
 async function undo(message, rollIndex, id) {
-  rememberBreakdown();
   let refused = false;
   await replaceRoll(message, rollIndex, "undo", async old => {
     const undone = fromReroll(old, id);

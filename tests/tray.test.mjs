@@ -3,76 +3,43 @@ import { Message } from "./helpers/foundry.mjs";
 
 const MODULE = "steady-rolls";
 
-/** dnd5e's target-pill, as far as the mask uses it: its targets, and a pane built by callbacks. */
-customElements.define("target-pill", class extends HTMLElement {
-  get targets() {
-    return Array.from(this.querySelectorAll("option"), o => o.value);
-  }
-  onBuildPane = (pill, pane) => pane.insertAdjacentHTML("afterbegin", `<header class="menu-header">
-    <button class="back" hidden></button><span class="calculated damage">-28</span></header>
-    <button class="multiplier-button" aria-pressed="true"></button>`);
-  onBuildMenuEntry = (pill, { uuid }) => {
-    const li = document.createElement("li");
-    li.innerHTML = '<span class="calculated damage">-28</span>';
-    li.dataset.uuid = uuid;
-    return li;
-  };
-  onEntryClick = () => {};
-  buildPane() {
-    this.pane ??= this.appendChild(document.createElement("div"));
-    this.pane.replaceChildren(document.createElement("menu"));
-    this.onBuildPane(this, this.pane);
-    this.pane.firstChild.append(...this.targets.map(uuid => this.onBuildMenuEntry(this, { uuid })));
-  }
-});
+/** A message's model, with what dnd5e's own context gives it: its trays and target pills shown. */
+async function contextOf(message, options = {}, summaries = true) {
+  game.settings.register("dnd5e", "chatCardSummary", { default: summaries });
+  globalThis.fromUuidSync = () => null;
+  const { withTargetList } = await import("../scripts/list.mjs");
+  const Model = withTargetList(class {
+    async _prepareContext() { return { showTray: true, effects: ["effect"], showTargets: true }; }
+  });
+  return Object.assign(new Model(), { parent: message })._prepareContext(options);
+}
 
-describe("the Apply tray of a save card's damage", () => {
-  /** A tray with a pill per group of targets, ×1 pressed. */
-  function tray(damage, groups) {
-    const root = document.createElement("div");
-    const pills = groups.map(ids => `<target-pill>${[ids].flat().map(id => `<option value="Token.${id}"></option>`).join("")}
-      <span class="calculated damage"><span class="value">28</span></span></target-pill>`).join("");
-    root.innerHTML = `<div data-message-id="${damage.id}"><damage-application>
-      <div class="multiplier-row"><button class="multiplier-button" aria-pressed="true"></button></div>
-      <recorded-targets>${pills}</recorded-targets></damage-application></div>`;
-    return root;
-  }
-
-  it("shows an hourglass for a target still to save, a rolling die for one whose save rolls, and no multiplier; others keep their amounts", async () => {
-    await import("../scripts/settings.mjs").then(m => m.registerSettings());
-    const { maskSaveOutcomes } = await import("../scripts/saves.mjs");
-    const save = (id, flags = {}) => new Message({ type: "save", flags, getAssociatedToken: () => ({ uuid: `Token.${id}` }) });
-    const saves = [save("krusk"), save("zanna", { [MODULE]: { rolling: game.time.serverTime } })];
-    const targets = ["krusk", "zanna", "akra"].map(id => ({ token: `Token.${id}`, actor: `Actor.${id}` }));
-    const card = new Message({ activity: { type: "save" }, system: { rendersSummaries: true, targets } });
-    card.getAssociatedRolls = type => ((type === "save") ? saves : []);
-    const damage = game.messages.add(new Message({ type: "damage", system: { origin: card } }));
-    const root = tray(damage, ["krusk", "zanna", "akra", "selected"]);
-    maskSaveOutcomes({ target: root.querySelector("recorded-targets") });
-    await Promise.resolve();
-    const values = [...root.querySelectorAll(".value")];
-    expect(values[0].textContent).toBe("28");
-    expect(values[1].querySelector(".fa-dice-d20")).not.toBeNull();
-    expect(values[2].querySelector(".fa-hourglass-half")).not.toBeNull();
-    expect(values[3].textContent).toBe("28");
-    expect(root.querySelector(".multiplier-button").ariaPressed).toBe("false");
+describe("dnd5e's trays", () => {
+  it("give way to the list for damage in a card or on a card of its own; a damage roll of its own elsewhere keeps its tray", async () => {
+    const usage = game.messages.add(new Message({ activity: { type: "damage" }, system: { rendersSummaries: true, targets: [] } }));
+    usage.getAssociatedRolls = () => [];
+    const folded = new Message({ type: "damage", system: { origin: usage } });
+    expect((await contextOf(folded, { summary: true })).showTray).toBe(false);
+    const own = new Message({ type: "damage", flags: { [MODULE]: { own: true } }, system: { origin: usage } });
+    const context = await contextOf(own);
+    expect(context.showTray).toBe(false);
+    expect(context.targetList).toEqual({ rows: [], canEdit: true }); // Empty: its add buttons, "No Targets".
+    expect((await contextOf(new Message({ type: "damage" }))).showTray).toBe(true);
   });
 
-  it("masks the pane a pill opens the same way: its total, each target's, no multiplier pressed", async () => {
-    const { maskSaveOutcomes } = await import("../scripts/saves.mjs");
-    const save = id => new Message({ type: "save", getAssociatedToken: () => ({ uuid: `Token.${id}` }) });
-    const saves = [save("krusk")];
-    const targets = ["krusk", "akra"].map(id => ({ token: `Token.${id}`, actor: `Actor.${id}` }));
-    const card = new Message({ activity: { type: "save" }, system: { rendersSummaries: true, targets } });
-    card.getAssociatedRolls = type => ((type === "save") ? saves : []);
-    const damage = game.messages.add(new Message({ type: "damage", system: { origin: card } }));
-    const root = tray(damage, [["krusk", "akra"]]);
-    maskSaveOutcomes({ target: root.querySelector("recorded-targets") });
-    const pane = root.querySelector("target-pill").pane;
-    expect(pane.querySelector(".menu-header .fa-hourglass-half")).not.toBeNull();
-    expect(pane.querySelector(".multiplier-button").ariaPressed).toBe("false");
-    const [krusk, akra] = pane.querySelectorAll("li");
-    expect(krusk.textContent).toBe("-28");
-    expect(akra.querySelector(".fa-hourglass-half")).not.toBeNull();
+  it("give way to the list on a usage card with effects: no effects tray, no target pills; a card without a list keeps them", async () => {
+    const card = game.messages.add(new Message({ activity: { type: "utility" }, system: { rendersSummaries: true, targets: [], effects: ["slowed"] } }));
+    card.getAssociatedRolls = () => [];
+    expect(await contextOf(card)).toMatchObject({ effects: [], showTargets: false, targetList: { rows: [] } });
+    card.system.effects = [];
+    expect(await contextOf(card)).toMatchObject({ effects: ["effect"], showTargets: true, targetList: null });
+  });
+
+  it("stay dnd5e's when its card summaries are off: each damage roll keeps its own Apply, the card no list", async () => {
+    const card = game.messages.add(new Message({ activity: { type: "utility" }, system: { rendersSummaries: true, targets: [], effects: ["slowed"] } }));
+    card.getAssociatedRolls = () => [];
+    expect(await contextOf(card, {}, false)).toEqual({ showTray: true, effects: ["effect"], showTargets: true });
+    const damage = new Message({ type: "damage", system: { origin: card } });
+    expect((await contextOf(damage, {}, false)).showTray).toBe(true);
   });
 });

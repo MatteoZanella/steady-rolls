@@ -1,0 +1,22 @@
+{{!--
+    A roll still to make (the card's damage or healing), where it will show, drawn as its row will
+    be, empty: its tag's icon, what to do ("Roll damage"), then at the end, where the total goes,
+    its types' icons and a die. Its action is dnd5e's button's, for the card it sits on.
+    Context: pendingRoll.
+--}}
+{{#with pendingRoll}}
+<div class="steady-rolls-pending" data-message-id="{{ usage }}" data-steady-rolls-host="{{ host }}">
+    <button type="button" {{ dnd5e-dataset dataset }} data-action="{{ action }}" data-index="{{ index }}">
+        <i class="fa-solid {{ icon }}" inert></i>
+        <span class="steady-rolls-pending-text">{{ text }}</span>
+        <span class="steady-rolls-types">
+            {{#each types}}
+            <span class="steady-rolls-type" style="--sr-type: {{ color }}" role="img" aria-label="{{ label }}" data-tooltip>
+                <dnd5e-icon src="{{ src }}" inert></dnd5e-icon>
+            </span>
+            {{/each}}
+        </span>
+        <i class="fa-solid fa-dice-d6 steady-rolls-pending-die" inert></i>
+    </button>
+</div>
+{{/with}}

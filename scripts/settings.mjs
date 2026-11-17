@@ -1,6 +1,6 @@
 /**
  * Settings: fast-forward per roll type and area template aids (one setting each, typed by
- * its schema, in a menu), automatic damage, following targets, rerolls.
+ * its schema, in a menu), automatic damage, rerolls.
  * Fast-forward is set in dnd5e's pre-roll hooks, which run before dnd5e reads its skip-dialog
  * keys (`dialog.configure ??=`); the skip-dialog key then shows the dialog instead.
  */
@@ -68,11 +68,6 @@ export function registerSettings() {
     icon: "fa-solid fa-bullseye",
     type: TemplatesConfig,
     restricted: false
-  });
-  game.settings.register(MODULE_ID, "followTargets", {
-    name: "STEADY_ROLLS.Settings.FollowTargets.Name",
-    hint: "STEADY_ROLLS.Settings.FollowTargets.Hint",
-    scope: "client", config: true, type: Boolean, default: true
   });
   game.settings.register(MODULE_ID, "rerolls", {
     name: "STEADY_ROLLS.Settings.Rerolls.Name",

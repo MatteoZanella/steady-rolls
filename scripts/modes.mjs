@@ -2,18 +2,19 @@
  * Roll modes switched after the roll: advantage and disadvantage on d20 rolls, critical on
  * damage (following its attack's critical). The roll is rebuilt in the new mode with its dice
  * kept (rebuild.mjs): dice dropped by a switch are kept as spares and reused by the next one,
- * so switching back and forth cannot fish for a better die. Also shows every d20 of a roll,
- * and keeps a breakdown open across the redraw that a switch or reroll causes.
+ * so switching back and forth cannot fish for a better die. Also draws a roll's row (its caption,
+ * the kept d20 with the dropped one behind it, the outcome as the total's colour), a death save's
+ * tally, and its breakdown inline, kept open across the redraw that a switch or reroll causes.
  */
-import { MODULE_ID } from "./common.mjs";
+import { MODULE_ID, badge, element, setOpen } from "./common.mjs";
 import { isPlaying, isRolling } from "./dice.mjs";
 import {
-  breakdownsOf, buildD20, buildDamage, canChange, canModify, changeRolls, diceOf, evaluateWith, isFixed, keyed,
+  buildD20, buildDamage, canChange, canModify, changeRolls, diceOf, evaluateWith, isFixed, keyed,
   locateResults, rebuildKind, throwAll
 } from "./rebuild.mjs";
 
-/** The breakdown open when a switch was clicked, shown again once its card is redrawn. */
-let reopen = null;
+/** Breakdowns open, by message and roll ("id.index"): kept open across redraws (a switch, a reroll). */
+const expanded = new Set();
 
 /* -------------------------------------------- */
 /*  Eligibility                                 */
@@ -43,44 +44,77 @@ function switchesCritical(message) {
 /* -------------------------------------------- */
 
 /**
- * dnd5e.renderChatMessage: show every d20 of a roll with more than one (kept one in full,
- * dropped ones greyed), mark what a switch rolled anew, show a breakdown open before a switch
- * again, and put the mode toggles on the roll's bar, outside its button.
+ * dnd5e.renderChatMessage: draw each roll's row (its caption, its d20s, its breakdown inline),
+ * mark what a switch rolled anew, and put the controls on the roll's bar, outside its button.
  */
 export function decorateRolls(message, root, own = null) {
   const buttons = [...root.querySelectorAll("button.dice-roll")].filter(b => b.closest(".card-summary") === own);
-  buttons.forEach((button, index) => markRoll(button, message.rolls[index]));
+  buttons.forEach((button, index) => {
+    frame(message, button, root, own, index);
+    markRoll(button, message.rolls[index]);
+    disclose(message, button, index);
+  });
   markBreakdowns(message, root, own);
-  showAgain(message, root, own);
   if ( message.type === "damage" ) showCritical(message, root, own, buttons[0]);
+  if ( switchesAdvantage(message) && (message.system?.type !== "death") ) showAdvantage(message, buttons);
   if ( !canModify(message) ) return showResist(message, root, own, buttons[0]);
   // While its new dice roll, a roll keeps its toggles in place, inert, so they don't vanish and come back.
-  // Advantage can switch on the client throwing them: the new die is thrown at once.
   const rolling = isRolling(message);
   const act = onClick => (rolling ? null : onClick);
-  const actNow = onClick => ((rolling && !isPlaying(message)) ? null : onClick);
-  if ( switchesAdvantage(message) ) {
-    const { ADVANTAGE, DISADVANTAGE, NORMAL } = CONFIG.Dice.D20Roll.ADV_MODE;
-    buttons.forEach((button, index) => {
-      const current = message.rolls[index]?.options.advantageMode;
-      if ( current === undefined ) return;
-      const toggle = (mode, icon, label) => modeButton(icon, label, current === mode,
-        actNow(() => setAdvantage(message, index, (current === mode) ? NORMAL : mode)));
-      onBar(button, toggle(DISADVANTAGE, "fa-angles-down", "DND5E.Disadvantage"),
-        toggle(ADVANTAGE, "fa-angles-up", "DND5E.Advantage"));
-    });
-  }
-  else if ( buttons[0] && canCrit(message) ) {
-    // A damage kept as rolled shows its toggle disabled, with the reason. While the dice roll, the
-    // toggle doesn't show the critical: it would tell the attack's.
+  if ( !switchesAdvantage(message) && buttons[0] && canCrit(message) ) {
+    // A damage kept as rolled shows its toggle disabled, with the reason. While dice roll for the
+    // whole damage (it followed its attack's critical, or was just rolled), the toggle doesn't show
+    // the critical: it would tell the attack's. Switched by hand, only its new dice roll (they are
+    // marked fresh): it shows what was chosen at once.
     const critical = !!message.rolls[0].isCritical;
+    const switched = message.rolls.some(roll => roll.options?.[MODULE_ID]?.fresh);
+    const shown = critical && (!rolling || switched);
     const toggle = switchesCritical(message)
-      ? modeButton("fa-explosion", "DND5E.Critical", critical && !rolling, act(() => setCritical(message, !critical)))
-      : isFixed(message) ? modeButton("fa-explosion", "STEADY_ROLLS.CriticalFixed", critical && !rolling) : null;
+      ? modeButton("fa-star", "DND5E.Critical", shown, act(() => setCritical(message, !critical)))
+      : isFixed(message) ? modeButton("fa-star", "STEADY_ROLLS.CriticalFixed", shown) : null;
     toggle?.classList.add("critical");
-    if ( toggle ) onBar(buttons[0], toggle, null);
+    if ( toggle ) onBar(buttons[0], toggle);
   }
   showResist(message, root, own, buttons[0]);
+}
+
+/**
+ * Advantage and disadvantage as one radio group, either side of the total (CSS; a stepper in a
+ * target's row): neither checked is normal; checking the checked one goes back to normal. Who
+ * can't change the roll sees only the mode in use, as a plain chip, on its side. Advantage can switch on the client throwing the dice: the new die is
+ * thrown at once; elsewhere, while they roll, the group stays in place, inert.
+ */
+function showAdvantage(message, buttons) {
+  const { ADVANTAGE, DISADVANTAGE, NORMAL } = CONFIG.Dice.D20Roll.ADV_MODE;
+  const modes = [[DISADVANTAGE, "fa-caret-down", "DND5E.Disadvantage"], [ADVANTAGE, "fa-caret-up", "DND5E.Advantage"]];
+  const modifiable = canModify(message);
+  const inert = isRolling(message) && !isPlaying(message);
+  buttons.forEach((button, index) => {
+    const current = message.rolls[index]?.options.advantageMode;
+    if ( current === undefined ) return;
+    if ( !modifiable ) {
+      const [mode, icon, label] = modes.find(([mode]) => mode === current) ?? [];
+      return icon && onBar(button, chip(icon, label, (mode === ADVANTAGE) ? "advantage" : "disadvantage"));
+    }
+    const group = document.createElement("span");
+    group.className = "steady-rolls-segmented";
+    group.role = "radiogroup";
+    group.ariaLabel = game.i18n.localize("DND5E.AdvantageMode");
+    group.append(...modes.map(([mode, icon, label]) => {
+      const radio = modeButton(icon, label, null, inert ? null : () => setAdvantage(message, index, (current === mode) ? NORMAL : mode));
+      radio.role = "radio";
+      radio.ariaChecked = String(current === mode);
+      return radio;
+    }));
+    onBar(button, group);
+  });
+}
+
+/** A mode in use, for who can't change it: a plain chip, named for screen readers, on its side of the total. */
+function chip(icon, label, side) {
+  const span = badge(icon, game.i18n.localize(label), "steady-rolls-mode");
+  span.dataset.side = side;
+  return span;
 }
 
 /**
@@ -110,27 +144,13 @@ function showResist(message, root, own, button) {
     const canResist = !resisted && left;
     const canUndo = resisted && (message.system.type !== "death");
     const action = (canResist || canUndo) && !isRolling(message) ? () => setResisted(message, !resisted) : null;
-    const label = (resisted || left) ? "DND5E.LegendaryResistance.Action.Resist" : "STEADY_ROLLS.ResistNone";
+    const label = (resisted || left) ? "DND5E.LegendaryResistance.Action.Resist.Full" : "STEADY_ROLLS.ResistNone";
     toggle = modeButton("fa-dragon", label, resisted, action);
   }
-  else if ( resisted ) {
-    toggle = document.createElement("span");
-    toggle.className = "steady-rolls-mode";
-    toggle.ariaLabel = game.i18n.localize("DND5E.LegendaryResistance.Resisted");
-    toggle.dataset.tooltip = "";
-    toggle.role = "img";
-    toggle.innerHTML = '<i class="fa-solid fa-dragon" inert></i>';
-  }
+  else if ( resisted ) toggle = badge("fa-dragon", game.i18n.localize("DND5E.LegendaryResistance.Resisted"), "steady-rolls-mode");
   if ( !toggle ) return;
   toggle.classList.add("resist");
-  let bar = button.closest(".steady-rolls-bar");
-  if ( !bar ) {
-    bar = document.createElement("span");
-    bar.className = "steady-rolls-bar";
-    button.replaceWith(bar);
-    bar.append(button);
-  }
-  bar.prepend(toggle);
+  barOf(button).prepend(toggle);
 }
 
 /**
@@ -148,7 +168,7 @@ async function setResisted(message, resisted) {
 }
 
 /**
- * A critical damage shows the critical symbol instead of dnd5e's Critical tag: the toggle for
+ * A critical damage shows the critical's star instead of dnd5e's Critical tag: the toggle for
  * users who can switch it, otherwise the symbol alone. Hidden while the dice roll, as it would
  * tell the attack's crit.
  */
@@ -156,13 +176,7 @@ function showCritical(message, root, own, button) {
   [...root.querySelectorAll(".pill.critical")].filter(p => p.closest(".card-summary") === own).forEach(p => p.remove());
   if ( !button || !message.rolls[0]?.isCritical || isRolling(message) ) return;
   if ( canChange(message) && (switchesCritical(message) || isFixed(message)) ) return;
-  const symbol = document.createElement("span");
-  symbol.className = "steady-rolls-mode critical";
-  symbol.ariaLabel = game.i18n.localize("DND5E.Critical");
-  symbol.dataset.tooltip = "";
-  symbol.role = "img";
-  symbol.innerHTML = '<i class="fa-solid fa-explosion" inert></i>';
-  onBar(button, symbol, null);
+  onBar(button, badge("fa-star", game.i18n.localize("DND5E.Critical"), "steady-rolls-mode critical"));
 }
 
 /** While new dice roll after a switch or reroll, mark their results in the breakdown (`data-steady-rolls-new`). */
@@ -177,47 +191,15 @@ function markBreakdowns(message, root, own) {
   }
 }
 
-/** Remember the open breakdown before a change: clicking a toggle closes it (light dismiss). */
-export function rememberBreakdown() {
-  reopen = null;
-  const popover = document.querySelector(".roll-breakdown:popover-open");
-  const scope = popover?.closest(".card-summary[data-message-id], .message[data-message-id]");
-  if ( !scope ) return;
-  const index = breakdownsOf(scope, scope.matches(".card-summary") ? scope : null).indexOf(popover);
-  reopen = { id: scope.dataset.messageId, index, notifications: !!popover.closest("#chat-notifications") };
-}
-
-/** Forget the remembered breakdown, when nothing changed: no redraw is coming. */
-function forgetBreakdown() {
-  reopen = null;
-  return null;
-}
-
-/** Show the remembered breakdown again on its redrawn card, on every redraw until the user closes it. */
-function showAgain(message, root, own) {
-  const pending = reopen;
-  if ( pending?.id !== message.id ) return;
-  const popover = breakdownsOf(root, own)[pending.index];
-  if ( !popover ) return;
-  // The card is not in the log yet: show it once it is, and only where it was (log or notifications).
-  requestAnimationFrame(() => {
-    const roll = popover.previousElementSibling?.querySelector("button.dice-roll") ?? popover.previousElementSibling;
-    if ( !popover.isConnected || !roll?.checkVisibility() ) return;
-    if ( !!popover.closest("#chat-notifications") !== pending.notifications ) return;
-    popover.showPopover({ source: roll });
-    // Closed by the user, not by a redraw (which removes it): no longer shown again.
-    popover.addEventListener("toggle", event => {
-      if ( (event.newState === "closed") && popover.isConnected && (reopen === pending) ) reopen = null;
-    });
-  });
-}
-
 /**
- * Mark a roll's button: changed by the last switch or reroll (`data-steady-rolls-changed`), with
- * its new d20 results (`data-steady-rolls-new`), for masking. A roll with more than one d20 shows them
- * all, in roll order, without the results replaced by rerolls.
+ * Mark a roll's button: no outcome symbol (the total's colour says it, against the DC in the
+ * caption); a natural 20 or 1 colours its die (`data-steady-rolls-natural`); changed by the last switch or reroll
+ * (`data-steady-rolls-changed`), with its new d20 results (`data-steady-rolls-new`), for masking.
+ * A roll with more than one d20 shows the kept one last, the dropped ones before it, drawn behind
+ * it; not the results replaced by rerolls.
  */
 function markRoll(button, roll) {
+  button.querySelector(".icons")?.replaceChildren();
   const added = roll?.options?.[MODULE_ID]?.fresh;
   if ( added ) button.dataset.steadyRollsChanged = "";
   const d20 = roll?.validD20Roll ? roll.d20 : null;
@@ -226,9 +208,13 @@ function markRoll(button, roll) {
   const key = keyed(diceOf(roll) ?? []).find(k => k.die === d20)?.key;
   const isNew = index => !!added?.[key]?.includes(index);
   const shown = d20.results.map((result, index) => ({ result, index }))
-    .filter(({ result }) => result.active || result.discarded);
+    .filter(({ result }) => result.active || result.discarded)
+    .sort((a, b) => a.result.active - b.result.active);
+  // A natural 20 or 1 colours its die on every roll, whatever its threshold or outcome.
+  const tone = result => (result.result === d20.faces) ? "max" : (result.result === 1) ? "min" : null;
   if ( shown.length < 2 ) {
     if ( shown.length && isNew(shown[0].index) ) element.dataset.steadyRollsNew = "";
+    if ( shown.length && tone(shown[0].result) ) element.dataset.steadyRollsNatural = tone(shown[0].result);
     return;
   }
   element.classList.add("steady-rolls-d20s");
@@ -236,6 +222,7 @@ function markRoll(button, roll) {
     const span = document.createElement("span");
     span.className = `steady-rolls-d20${result.active ? "" : " dropped"}`;
     if ( isNew(index) ) span.dataset.steadyRollsNew = "";
+    if ( tone(result) ) span.dataset.steadyRollsNatural = tone(result);
     span.innerHTML = '<i class="fa-fw fa-solid fa-hexagon fa-rotate-90" inert></i><span class="roll"></span>';
     span.querySelector(".roll").textContent = result.count ?? result.result;
     return span;
@@ -243,27 +230,195 @@ function markRoll(button, roll) {
 }
 
 /**
- * Put toggles on a roll's bar, either side of its total: siblings of its button, so they
- * neither open nor highlight it.
+ * A roll's breakdown inline, the last line of its row, instead of dnd5e's popover: the roll's button
+ * opens and closes it, a chevron says so on a caption (a damage row has none), and it stays open
+ * across redraws. Not a save in a target's row: its breakdown goes to the row's drawer (list.mjs).
  */
-function onBar(button, before, after) {
-  const bar = document.createElement("span");
-  bar.className = "steady-rolls-bar";
-  button.replaceWith(bar);
-  before?.classList.add("before");
-  after?.classList.add("after");
-  bar.append(...[before, button, after].filter(Boolean));
+function disclose(message, button, index) {
+  const row = button.closest(".steady-rolls-roll");
+  const breakdown = row?.querySelector(":scope > .roll-breakdown");
+  if ( !breakdown || button.disabled || button.closest(".steady-rolls-outcome") ) return;
+  const key = `${message.id}.${index}`;
+  breakdown.removeAttribute("popover");
+  button.popoverTargetElement = null;
+  const show = open => {
+    setOpen(breakdown, open);
+    button.ariaExpanded = String(open);
+  };
+  show(expanded.has(key));
+  button.addEventListener("click", () => {
+    const open = !expanded.delete(key);
+    if ( open ) expanded.add(key);
+    show(open);
+  });
+  const caption = row.querySelector(":scope > .steady-rolls-caption");
+  if ( !caption ) return;
+  const chevron = document.createElement("i");
+  chevron.className = "fa-solid fa-chevron-down steady-rolls-chevron";
+  chevron.inert = true;
+  caption.append(chevron);
 }
 
-/** A toggle icon: gold when on, greyed out when off. */
+/** A roll's bar: its controls, then its button. Every roll has one, so every row is laid out alike. */
+function barOf(button) {
+  let bar = button.closest(".steady-rolls-bar");
+  if ( bar ) return bar;
+  bar = document.createElement("span");
+  bar.className = "steady-rolls-bar";
+  button.replaceWith(bar);
+  bar.append(button);
+  return bar;
+}
+
+/** Put controls on a roll's bar, before its button: siblings of it, so they neither open nor highlight it. */
+function onBar(button, ...toggles) {
+  barOf(button);
+  button.before(...toggles.filter(Boolean));
+}
+
+/**
+ * A roll's row: marked, with its bar, without dnd5e's dice icon; a d20 roll's laid out around its
+ * total (`data-steady-rolls-d20`: its kind). A roll on a card of its own, or folded where its row is the card's
+ * (`data-steady-rolls-tagged`: a concentration prompt), gets a caption, the first line of its box:
+ * its kind's icon, what it is, its DC (on a card without an item header, out of the message
+ * header's flavor). A death save shows its tally where controls go.
+ */
+function frame(message, button, root, own, index) {
+  const row = button.closest(".icon-row");
+  if ( !row ) return;
+  row.classList.add("steady-rolls-roll");
+  if ( ["attack", "check", "save"].includes(message.type) ) row.dataset.steadyRollsD20 = message.type;
+  row.querySelector(":scope > i.fa-dice")?.remove();
+  // The tag's context goes in the bar, between the controls and the roll (ordered by CSS).
+  const context = row.querySelector(":scope > .steady-rolls-context");
+  if ( context ) barOf(button).prepend(context);
+  else barOf(button);
+  if ( index || (own && !("steadyRollsTagged" in own.dataset)) ) return;
+  if ( !row.querySelector(":scope > :is(.steady-rolls-tag, .steady-rolls-caption)") ) {
+    let text = "";
+    if ( !own && !root.querySelector(".card-header") ) {
+      const flavor = root.querySelector(".message-header .flavor-text");
+      text = flavor?.textContent.trim() || message.flavor || "";
+      flavor?.remove();
+    }
+    const parts = titleOf(message) ?? (text ? [text] : null);
+    if ( parts ) row.prepend(caption(message, parts, text));
+  }
+  const pips = own ? null : deathPips(message);
+  if ( pips ) button.before(pips);
+}
+
+/**
+ * A d20 test's title from its data: the ability, short, then what it is for and its DC, secondary
+ * ("Dex · Acrobatics · DC 15", "Wis save · DC 13", "Str check", "Concentration · DC 10", "Death
+ * save · DC 10"). A roll for a skill, tool or initiative is a check: its ability alone names it; an
+ * ability alone says check or save. The DC only where dnd5e shows it to this user. Null for other
+ * rolls: the flavor is used.
+ * @returns {[string, string?]|null}
+ */
+export function titleOf(message) {
+  const { abilities, skills } = CONFIG.DND5E;
+  const system = message.system ?? {};
+  const target = message.rolls?.[0]?.options?.target;
+  const dc = (Number.isFinite(target) && message.shouldDisplayChallenge) ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${target}` : null;
+  const titled = (name, detail = null) => [name, [detail, dc].filter(Boolean).join(" · ") || null];
+  if ( message.type === "save" ) {
+    if ( system.type === "death" ) return titled(game.i18n.localize("STEADY_ROLLS.Title.death"));
+    if ( system.type === "concentration" ) return titled(game.i18n.localize("DND5E.Concentration"));
+  }
+  const ability = abbreviation(system.ability);
+  if ( !ability || !["check", "save"].includes(message.type) ) return null;
+  const detail = (message.type === "save") ? null
+    : system.skill ? skills[system.skill]?.label
+    : system.tool ? dnd5e.documents.Trait.keyLabel(system.tool, { trait: "tool" })
+    : (system.type === "initiative") ? game.i18n.localize("DND5E.Initiative") : null;
+  if ( detail ) return titled(ability, detail);
+  return titled(game.i18n.format(`STEADY_ROLLS.Title.${message.type}`, { ability }));
+}
+
+/** An ability's abbreviation, capitalized (dnd5e's are lower case: "dex"). */
+export function abbreviation(key) {
+  const label = CONFIG.DND5E.abilities[key]?.abbreviation;
+  return label ? game.i18n.localize(label).capitalize() : null;
+}
+
+/** Caption icons of d20 tests by kind (the attack's is set by strikes.mjs). */
+const CAPTION_ICONS = { check: "fa-dice-d20", save: "fa-shield-heart" };
+
+/**
+ * A roll's caption, the first line of its box: its kind's icon, its name, then its detail and DC,
+ * muted; in full in its icon's tooltip (the flavor, or dnd5e's full names), the icon above the
+ * roll's button so it can be hovered.
+ */
+function caption(message, [name, detail], text) {
+  const p = element("p", "steady-rolls-caption");
+  const ability = CONFIG.DND5E.abilities[message.system?.ability]?.label;
+  const full = text || [name.replace(abbreviation(message.system?.ability) ?? "", ability ?? ""), detail]
+    .filter(Boolean).join(" · ");
+  const icon = CAPTION_ICONS[message.type];
+  if ( icon ) {
+    const i = element("i", `fa-solid ${icon}`, { role: "img", ariaLabel: full });
+    i.dataset.tooltip = "";
+    p.append(i);
+  }
+  p.append(element("span", "", { textContent: name }));
+  if ( detail ) p.append(element("span", "steady-rolls-context", { textContent: detail }));
+  return p;
+}
+
+/* -------------------------------------------- */
+/*  Death saves                                 */
+/* -------------------------------------------- */
+
+/** Death save tallies by message, from the roll until the message records them. */
+const tallies = new WeakMap();
+
+/**
+ * dnd5e.rollDeathSaveV2, before the actor is updated: the tally after this save, which dnd5e keeps
+ * only on the actor. A save that ends the count (stable, revived, dead) shows it full.
+ */
+export function onRollDeathSave(rolls, { subject, updates = {}, outcome } = {}) {
+  const message = rolls?.[0]?.parent;
+  const death = subject?.system.attributes?.death;
+  if ( !message || !death ) return;
+  const now = field => updates[`system.attributes.death.${field}`] ?? death[field] ?? 0;
+  const tally = { success: now("success"), failure: now("failure") };
+  if ( (outcome === "stable") || (outcome === "revive") ) Object.assign(tally, { success: 3, failure: death.failure ?? 0 });
+  else if ( outcome === "death" ) Object.assign(tally, { success: death.success ?? 0, failure: 3 });
+  tallies.set(message, tally);
+}
+
+/** dnd5e.postRollDeathSave: the tally recorded on the save's message, once, by its roller (its author). */
+export function onPostRollDeathSave(rolls, { message } = {}) {
+  const tally = message && tallies.get(message);
+  if ( !tally ) return;
+  tallies.delete(message);
+  return message.setFlag(MODULE_ID, "death", tally);
+}
+
+/** A death save's tally as pips, successes then failures, once its dice have landed (they would tell the result). */
+function deathPips(message) {
+  const tally = message.getFlag(MODULE_ID, "death");
+  if ( !tally || isRolling(message) ) return null;
+  const count = (kind, n) => game.i18n.format(`STEADY_ROLLS.Death.${kind}.${game.i18n.pluralRules.select(n)}`, { count: n });
+  const pips = document.createElement("span");
+  pips.className = "steady-rolls-pips";
+  pips.role = "img";
+  pips.ariaLabel = `${count("Success", tally.success)}, ${count("Failure", tally.failure)}`;
+  pips.innerHTML = ["success", "failure"].map(kind => [0, 1, 2]
+    .map(i => `<span${(i < tally[kind]) ? ` class="${kind}"` : ""}></span>`).join("")).join("");
+  return pips;
+}
+
+/** A control chip: a toggle (pressed or not) with its icon; without them, a radio its caller fills. */
 function modeButton(icon, label, pressed, onClick) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "steady-rolls-mode";
   button.ariaLabel = game.i18n.localize(label);
-  button.ariaPressed = String(pressed);
+  if ( pressed !== null ) button.ariaPressed = String(pressed);
   button.dataset.tooltip = "";
-  button.innerHTML = `<i class="fa-solid ${icon}" inert></i>`;
+  if ( icon ) button.innerHTML = `<i class="fa-solid ${icon}" inert></i>`;
   // Without an action (dice rolling, or kept as rolled): shown with its tooltip, but inert (aria-disabled,
   // which keeps the tooltip).
   if ( !onClick ) {
@@ -271,10 +426,8 @@ function modeButton(icon, label, pressed, onClick) {
     button.addEventListener("click", event => event.stopPropagation());
     return button;
   }
-  button.addEventListener("pointerdown", rememberBreakdown);
   button.addEventListener("click", async event => {
     event.stopPropagation();
-    if ( event.detail === 0 ) rememberBreakdown(); // From the keyboard: no pointerdown.
     button.disabled = true;
     try { await onClick(); }
     catch(err) { console.error(`${MODULE_ID} | Could not switch the roll`, err); }
@@ -308,7 +461,7 @@ export async function replaceRoll(message, index, cause, build, changes = () => 
     const rolls = current.with(index, roll);
     return { rolls, dice: built.dice, ...changes(rolls) };
   });
-  if ( !saved ) return forgetBreakdown();
+  if ( !saved ) return null;
   throwAll([saved, ...await followCritical(message, old, roll, saved.masked)]);
   return { old, roll };
 }
@@ -347,7 +500,6 @@ async function followCritical(message, old, roll, masked) {
 async function setCritical(message, isCritical) {
   const saved = await switchCritical(message, isCritical);
   if ( saved ) throwAll([saved]);
-  else forgetBreakdown();
 }
 
 /**

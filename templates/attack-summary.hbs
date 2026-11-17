@@ -1,4 +1,4 @@
-{{!-- Attack inside its card. Context: AttackMessageData#_prepareContext. --}}
+{{!-- Attack inside its card: its targets are in the card's list. Context: AttackMessageData#_prepareContext. --}}
 {{#if mastery}}
 <p class="supplement">
     <strong>{{ localize "DND5E.WEAPON.Mastery.Flavor" }}</strong>
@@ -11,32 +11,7 @@
 </p>
 {{/if}}
 
-{{!-- Property tags, as on the attack card. --}}
-{{> "dnd5e.card-rows" }}
-
-{{#if targets.length}}
-<section class="icon-row">
-    <i class="fa-fw fa-solid fa-bullseye" aria-label="{{ localize "DND5E.CHATMESSAGE.Row.Targets" }}"></i>
-    <ul class="unlist targets pills">
-        {{#each targets}}
-        <li>
-            <target-pill {{#if showResult}}{{ ifThen isMiss "data-miss" "data-hit" }}{{/if}}
-                {{#if showAC}}data-value="{{ ifThen hasAC ac "∞" }}"{{/if}}>
-                <label>{{ name }}</label>
-                <datalist>
-                    <option value="{{ token }}">{{ name }}</option>
-                </datalist>
-            </target-pill>
-        </li>
-        {{/each}}
-    </ul>
-</section>
-{{/if}}
-
-{{!-- As dnd5e.card-rolls, marked to keep the roll's card look. --}}
+{{!-- The attack, a row per roll, its caption first. --}}
 {{#each rolls}}
-<section class="icon-row steady-rolls-roll">
-    <i class="fa-fw fa-solid fa-dice" aria-label="{{ localize "DND5E.CHATMESSAGE.Row.Roll" }}"></i>
-    {{{ this }}}
-</section>
+<section class="icon-row steady-rolls-roll">{{> "modules/steady-rolls/templates/caption.hbs" ../caption }}{{{ this }}}</section>
 {{/each}}

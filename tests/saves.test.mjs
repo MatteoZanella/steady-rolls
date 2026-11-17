@@ -16,6 +16,7 @@ function token(id, owner = true) {
 /** dnd5e's usage card model, enough to subclass: the Save button handler reads evaluatedTargets. */
 class Usage {
   constructor(parent) { this.parent = parent; }
+  get outcomes() { return this.cached ??= new Map(); } // By token, cached until the card is reset.
   get evaluatedTargets() { return "dnd5e"; }
   _onClickAction() { this.rolled = this.evaluatedTargets; }
   _getButtonGroupContextOptions() { return [{ onClick: () => (this.rolled = this.evaluatedTargets) }]; }
@@ -37,6 +38,7 @@ async function load(card) {
 const click = (dataset = {}) => model._onClickAction({}, { dataset: { action: "rollSave", ...dataset } });
 
 beforeEach(() => {
+  game.settings.register("dnd5e", "chatCardSummary", { default: true });
   Object.assign(globalThis, {
     Actor,
     canvas: { tokens: { controlled: [] } },
@@ -95,6 +97,18 @@ describe("a row's roll button", () => {
   });
 });
 
+it("keys a save's outcome by its actor when it was rolled without a token, as its row is keyed", async () => {
+  const card = saveCard();
+  const roll = isSuccess => Object.assign(new CONFIG.Dice.D20Roll("1d20"), { isSuccess, isFailure: !isSuccess });
+  const save = (uuid, isSuccess, token = null) => ({
+    timestamp: 1, rolls: [roll(isSuccess)], system: {}, getAssociatedToken: () => token, getAssociatedActor: () => ({ uuid })
+  });
+  card.getAssociatedRolls = () => [save("Actor.off", true), save("Actor.away", false), save("Actor.a", true, { uuid: "Scene.s.Token.a" })];
+  const outcomes = (await load(card)).outcomes;
+  expect(Object.fromEntries(outcomes)).toEqual({ "Actor.off": "success", "Actor.away": "failure" }); // dnd5e keys tokens itself.
+  expect(model.outcomes).toBe(outcomes);
+});
+
 it("leaves other activities' cards to dnd5e", async () => {
   const card = new Message({ activity: { type: "check" } });
   await load(card);
@@ -107,7 +121,7 @@ describe("joining a save", () => {
   const doc = id => ({ uuid: `Scene.s.Token.${id}`, id, parent: "scene" });
   const save = tokenDoc => new Message({ type: "save", getAssociatedToken: () => tokenDoc });
 
-  function setup({ targets, saves, damage }) {
+  function setup({ targets, saves }) {
     dnd5e.dataModels.chatMessage = { fields: { TargetsField: {
       getDescriptors: tokens => tokens.map(t => ({ token: t.uuid }))
     } } };
@@ -116,24 +130,24 @@ describe("joining a save", () => {
     globalThis.fromUuidSync = uuid => doc(uuid.split(".").pop());
     game.settings.settings.set("dnd5e.chatCardSummary", { default: true });
     const card = game.messages.add(new Message({ activity: { type: "save" }, system: { rendersSummaries: true, targets } }));
-    card.getAssociatedRolls = type => ({ save: saves, damage })[type] ?? [];
-    for ( const message of [...saves, ...damage] ) message.system.origin = card;
+    card.getAssociatedRolls = type => ((type === "save") ? saves : []);
+    for ( const message of saves ) message.system.origin = card;
     return card;
   }
 
-  it("adds a token that saved without being targeted, and targets it for the caster on their newest card", async () => {
+  it("adds a token that saved without being targeted to the card's targets, and nothing else changes them", async () => {
     const { onSaveCardRoll } = await import("../scripts/saves.mjs");
     const joiner = save(doc("joiner"));
-    const card = setup({ targets: [{ token: "Scene.s.Token.target" }], saves: [joiner], damage: [] });
+    const card = setup({ targets: [{ token: "Scene.s.Token.target" }], saves: [joiner] });
     await onSaveCardRoll(joiner);
     expect(card.system.targets).toEqual([{ token: "Scene.s.Token.target" }, { token: "Scene.s.Token.joiner" }]);
-    expect(canvas.tokens.setTargets).toHaveBeenCalledWith(["joiner"], { mode: "acquire" });
+    expect(canvas.tokens.setTargets).not.toHaveBeenCalled(); // The caster's targets stay theirs.
   });
 
   it("keeps both of two saves made together, though the card's update takes time", async () => {
     const { onSaveCardRoll } = await import("../scripts/saves.mjs");
     const saves = [save(doc("one")), save(doc("two"))];
-    const card = setup({ targets: [], saves, damage: [] });
+    const card = setup({ targets: [], saves });
     const update = card.update.bind(card);
     const delays = [20, 0]; // The first update lands last, if both are under way.
     card.update = (...args) => new Promise(resolve => setTimeout(resolve, delays.shift())).then(() => update(...args));
@@ -143,17 +157,6 @@ describe("joining a save", () => {
     joined = 2;
     await Promise.all([first, onSaveCardRoll(saves[1])]);
     expect(card.system.targets.map(t => t.token)).toEqual(["Scene.s.Token.one", "Scene.s.Token.two"]);
-  });
-
-  it("gives the damage the card's targets from the start, before anyone saves, and as they change", async () => {
-    const { onSaveCardRoll, onSaveCardTargets } = await import("../scripts/saves.mjs");
-    const damage = new Message({ type: "damage", system: { targets: [] } });
-    const card = setup({ targets: [{ token: "Scene.s.Token.waiting" }], saves: [], damage: [damage] });
-    await onSaveCardRoll(damage); // Rolled at once, as automatic save damage is.
-    expect(damage.system.targets).toEqual([{ token: "Scene.s.Token.waiting" }]);
-    card.system.targets = [{ token: "Scene.s.Token.waiting" }, { token: "Scene.s.Token.followed" }];
-    await onSaveCardTargets(card, { system: { targets: card.system.targets } });
-    expect(damage.system.targets).toEqual(card.system.targets);
   });
 });
 
@@ -181,6 +184,6 @@ describe("the save list", () => {
     }));
     const card = new Message({ system: { targets: [] } });
     card.getAssociatedRolls = () => [lurker];
-    expect(saveRows(card, [])).toEqual([{ key: "lurker", name: "Lurker", private: true }]);
+    expect(saveRows(card, [])).toEqual([{ key: "lurker", name: "Lurker", private: true, target: false }]);
   });
 });

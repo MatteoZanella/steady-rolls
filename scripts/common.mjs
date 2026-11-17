@@ -5,9 +5,19 @@ export const TEMPLATES = `modules/${MODULE_ID}/templates`;
 /** Message types of a damage roll. */
 export const DAMAGE_TYPES = new Set(["damage", "healing"]);
 
+/** Whether dnd5e folds rolls into their card: what the module's cards and target lists build on. */
+export function summariesOn() {
+  return game.settings.get("dnd5e", "chatCardSummary");
+}
+
 /** Whether a message is a usage card, which shows its rolls as summaries. */
 export function isUsage(message) {
   return !!message?.system?.rendersSummaries;
+}
+
+/** A target's key, as its row has it: its token's uuid, or its actor's without a token. */
+export function targetKey(descriptor) {
+  return descriptor.token ?? descriptor.actor;
 }
 
 /** Whether an activity has damage to roll: the condition of AttackActivity's Damage button. */
@@ -30,6 +40,34 @@ export function rolledOn(card) {
   return new Set(card.getAssociatedRolls("save").map(rollerOf));
 }
 
+/** A value not known yet holds its place: an hourglass before it is rolled, a tumbling die while it rolls. */
+export const PENDING = '<i class="fa-solid fa-hourglass-half" inert></i>';
+export const ROLLING = '<i class="fa-solid fa-dice-d20 steady-rolls-spinner" inert></i>';
+
+/** Tasks under way, by key. */
+const turns = new Map();
+
+/** Run a task after the others of its key: changes to one document made one at a time, none lost. */
+export function inTurn(key, task) {
+  const next = (turns.get(key) ?? Promise.resolve()).then(task);
+  const last = next.catch(() => {}).finally(() => { if ( turns.get(key) === last ) turns.delete(key); });
+  turns.set(key, last);
+  return next;
+}
+
+/** An element with its class and properties. */
+export function element(tag, className, properties = {}) {
+  return Object.assign(document.createElement(tag), { className, ...properties });
+}
+
+/** An icon that says something, named in its tooltip and to screen readers. */
+export function badge(icon, label, className) {
+  const span = element("span", className, { ariaLabel: label, role: "img" });
+  span.dataset.tooltip = "";
+  span.innerHTML = `<i class="fa-solid ${icon}" inert></i>`;
+  return span;
+}
+
 /** Name a subclass after its base, for readable stacks and class names. */
 export function named(Subclass, Base) {
   const name = Base.name.startsWith("SteadyRolls") ? Base.name : `SteadyRolls${Base.name}`;
@@ -37,15 +75,17 @@ export function named(Subclass, Base) {
   return Subclass;
 }
 
-/** Update options of the module's changes to a message's targets (see onTargetsUpdate). */
-export const TARGETS_UPDATE = { [MODULE_ID]: { targets: true } };
-
 /**
- * updateChatMessage, on every client: dnd5e sets a message's target lists to Selected for the
- * session when it has no targets as it is drawn. Once the module gives it targets (a template, a
- * save, a target followed), it goes back to dnd5e's default, Targeted. Runs before the redraw.
+ * Open or close a breakdown or drawer. Not `hidden`: Foundry hides it with an !important rule in a
+ * layer, which no transition can follow; closed (`data-steady-rolls-closed`), it is laid out at no
+ * height by CSS, and inert, so the keyboard and screen readers skip it.
  */
-export function onTargetsUpdate(message, changes, options) {
-  if ( !options?.[MODULE_ID]?.targets || (message._targetState?.mode !== "selected") ) return;
-  message._targetState.mode = "";
+export function setOpen(element, open) {
+  element.toggleAttribute("data-steady-rolls-closed", !open);
+  element.inert = !open;
+}
+
+/** Whether a breakdown or drawer is open (setOpen). */
+export function isOpen(element) {
+  return !element.hasAttribute("data-steady-rolls-closed");
 }

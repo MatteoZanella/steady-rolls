@@ -11,7 +11,7 @@
  * type's colour; areas thinner than a square (walls) outlined; a right-click while placing asking
  * before skipping the template.
  */
-import { MODULE_ID, TARGETS_UPDATE, named } from "./common.mjs";
+import { named } from "./common.mjs";
 import { templateAid } from "./settings.mjs";
 
 /** Item cards whose Place Template button was clicked, by activity uuid. */
@@ -47,7 +47,7 @@ function enabled() {
 function setCardTargets(card, tokens) {
   if ( !card?.id || !game.messages.has(card.id) || !card.canUserModify(game.user, "update") ) return;
   const { TargetsField } = dnd5e.dataModels.chatMessage.fields;
-  return card.update({ "system.targets": TargetsField.getDescriptors(tokens) }, TARGETS_UPDATE);
+  return card.update({ "system.targets": TargetsField.getDescriptors(tokens) });
 }
 
 /* -------------------------------------------- */
@@ -56,14 +56,6 @@ function setCardTargets(card, tokens) {
 
 /** The activity whose template is being placed, and its preview regions. */
 let placement = null;
-
-/** Whether a template is being placed: from its first preview until it targets, or is cancelled. */
-let templating = false;
-
-/** Whether target changes now come from placing a template, not from the user. */
-export function isTemplating() {
-  return templating;
-}
 
 /** Preview arrows, by token. */
 const arrows = new Map();
@@ -135,7 +127,6 @@ export function onRefreshRegion(region) {
   placement.previews.add(region);
   if ( !placement.targeting ) return;
   if ( !placement.targets ) {
-    templating = true;
     placement.targets = Array.from(game.user.targets, t => t.id);
     canvas.tokens.setTargets([]);
   }
@@ -301,10 +292,7 @@ export function onDestroyRegion(region) {
   if ( !placement?.previews.delete(region) ) return;
   if ( canvas.regions._placementContext || !region.document.shapes.length ) placement.cancelled = true;
   if ( placement.previews.size ) return;
-  if ( placement.cancelled && placement.targets ) {
-    canvas.tokens.setTargets(placement.targets);
-    templating = false;
-  }
+  if ( placement.cancelled && placement.targets ) canvas.tokens.setTargets(placement.targets);
   placement = null;
   showArrows([]);
 }
@@ -320,14 +308,12 @@ export function onPostCreateTemplate(activity, regions) {
   if ( !enabled() || !regions?.length ) return;
   const tokens = tokensInside(activity, regions);
   if ( canvas.scene === regions[0].parent ) canvas.tokens.setTargets(tokens.map(t => t.id));
-  templating = false;
   return setCardTargets(card, tokens);
 }
 
 /** dnd5e.preUseActivity: a new use, not a card's Place Template button. */
 export function onPreUseTemplate(activity) {
   placing.delete(activity.uuid);
-  templating = false;
 }
 
 /** dnd5e.postUseActivity: the item card gets the targets of the templates just placed. */

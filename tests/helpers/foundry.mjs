@@ -359,6 +359,9 @@ export class Message {
   updateSource(changes) {
     for ( const [key, value] of Object.entries(changes) ) setProperty(this, key, value);
   }
+  get uuid() {
+    return `ChatMessage.${this.id}`;
+  }
   getFlag(scope, key) {
     return getProperty(this.flags, `${scope}.${key}`);
   }
@@ -378,6 +381,9 @@ export class Message {
     }
     Hooks.callAll("updateChatMessage", this, changes, options);
     return this;
+  }
+  async setFlag(scope, key, value) {
+    return this.update({ [`flags.${scope}.${key}`]: value });
   }
   async unsetFlag(scope, key) {
     delete getProperty(this.flags, scope)?.[key];
@@ -422,6 +428,8 @@ function install() {
   faces = [];
   ids = 0;
   const terms = { RollTerm, NumericTerm, OperatorTerm, DiceTerm, Die, ParentheticalTerm, PoolTerm, FunctionTerm };
+  // Foundry's String#capitalize.
+  String.prototype.capitalize ??= function() { return this.charAt(0).toUpperCase() + this.slice(1); };
   Object.assign(globalThis, {
     Roll,
     Hooks: createHooks(),
@@ -430,12 +438,13 @@ function install() {
       dice: { terms },
       data: { fields: { BooleanField, NumberField, StringField, SchemaField } },
       applications: {
-        api: { ApplicationV2: class {}, HandlebarsApplicationMixin: Base => class extends Base {} }
+        api: { ApplicationV2: class {}, HandlebarsApplicationMixin: Base => class extends Base {} },
+        handlebars: { loadTemplates: vi.fn() }
       }
     },
     CONFIG: {
       Dice: { D20Roll, DamageRoll, rolls: [Roll, DamageRoll, D20Roll] },
-      DND5E: { abilities: { str: { label: "Strength" }, dex: { label: "Dexterity" } } },
+      DND5E: { abilities: { str: { label: "Strength", abbreviation: "str" }, dex: { label: "Dexterity", abbreviation: "dex" }, con: { label: "Constitution", abbreviation: "con" } } },
       ChatMessage: { dataModels: {} },
       queries: {}
     },

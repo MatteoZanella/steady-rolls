@@ -1,14 +1,15 @@
 /**
  * Damage applied from a damage card is recorded on it, one entry per application:
- * `flags.steady-rolls.applied`, [{ target, amount, hp: { value, temp, tempmax } }]. The target is
- * the token's uuid, or the actor's for a linked actor; `hp` is how much each hit-point field
- * changed. In the card's Apply tray, the targets that took damage are marked; a click on the mark
- * undoes it: the changes are taken back, so whatever happened to the actor since stays.
+ * `flags.steady-rolls.applied`, [{ target, amount, hp: { value, temp, tempmax }, choices? }]. The
+ * target is the token's uuid, or the actor's for a linked actor; `hp` is how much each hit-point
+ * field changed; `choices`, what was set by hand in the card's target list, which it applied from
+ * (list.mjs `options[MODULE_ID]`). The list shows it, and undoes it: the changes are taken back,
+ * so whatever happened to the actor since stays.
  * A user who can't update the card (a player applying to their own token) has the active GM write
  * the record, which checks they own the actor. The tray applies to its targets one after the
  * other: their records are written together once it is done, so the card changes once.
  */
-import { MODULE_ID } from "./common.mjs";
+import { MODULE_ID, inTurn } from "./common.mjs";
 
 const QUERY = `${MODULE_ID}.recordDamage`;
 const HP = "system.attributes.hp";
@@ -23,15 +24,9 @@ function keyOf(actor) {
   return actor.token?.uuid ?? actor.uuid;
 }
 
-/** Updates of each card, one after the other, so concurrent applications all stay. */
-const queues = new Map();
-
-/** Change a card's record: `change` makes the new list from the current one. */
+/** Change a card's record: `change` makes the new list from the current one. One at a time, so concurrent applications all stay. */
 function write(message, change) {
-  const next = (queues.get(message.id) ?? Promise.resolve())
-    .then(() => message.setFlag(MODULE_ID, "applied", change(appliedOn(message))));
-  queues.set(message.id, next.catch(() => {}));
-  return next;
+  return inTurn(message.id, () => message.setFlag(MODULE_ID, "applied", change(appliedOn(message))));
 }
 
 /** Write a change to a card's record, through the GM if this user can't. */
@@ -57,13 +52,13 @@ const changes = new WeakMap();
 const pending = new Map();
 let flushing = null;
 
-/** Write the pending applications, each card's at once. */
-function flush() {
+/** Write the pending applications now, each card's at once; resolves once they are written. */
+export function flush() {
+  clearTimeout(flushing);
   flushing = null;
-  for ( const [message, add] of pending ) {
-    pending.delete(message);
-    writeFor(message, { add });
-  }
+  const writes = Array.from(pending, ([message, add]) => writeFor(message, { add }));
+  pending.clear();
+  return Promise.all(writes);
 }
 
 /**
@@ -86,8 +81,10 @@ export function onPreApplyDamage(actor, amount, updates, options) {
 export function onApplyDamage(actor, amount, options = {}) {
   const message = options.origin ?? options.originatingMessage;
   const hp = changes.get(options);
-  if ( !amount || !hp || !game.messages.has(message?.id) ) return;
-  pending.set(message, [...(pending.get(message) ?? []), { actor: actor.uuid, entry: { amount, hp } }]);
+  // Temporary hit points granted are an application too, of no amount.
+  if ( !hp || !(amount || hp.temp || hp.tempmax) || !game.messages.has(message?.id) ) return;
+  const entry = { amount, hp, choices: options[MODULE_ID] };
+  pending.set(message, [...(pending.get(message) ?? []), { actor: actor.uuid, entry }]);
   clearTimeout(flushing);
   flushing = setTimeout(flush, 100);
 }
@@ -104,7 +101,8 @@ export function onRecordQuery({ message, add = [], undo }, { user }) {
 
 /**
  * Undo the damage a card did to an actor: take back each hit-point change, then remove them from
- * the record. Hit points stay within 0 and the maximum.
+ * the record. Hit points stay within 0 and the maximum. Hit points lost by undoing healing are not
+ * damage: no concentration save (dnd5e's `concentrationCheck` option).
  */
 export async function undoDamage(message, actor) {
   const entries = appliedOn(message).filter(e => e.target === keyOf(actor));
@@ -116,50 +114,12 @@ export async function undoDamage(message, actor) {
     [`${HP}.value`]: Math.clamp(hp.value - total("value"), 0, hp.max),
     [`${HP}.temp`]: Math.max(hp.temp - total("temp"), 0),
     [`${HP}.tempmax`]: source.tempmax - total("tempmax")
-  });
+  }, { dnd5e: { concentrationCheck: false } });
   return writeFor(message, { undo: actor.uuid });
 }
 
-/** A tray target's keys: its token, and its actor if linked. */
-function keysOf(uuid) {
+/** A target's keys in the record: its token, and its actor if linked. */
+export function keysOf(uuid) {
   const token = fromUuidSync(uuid, { strict: false });
   return [uuid, token?.actorLink ? token.actor?.uuid : null];
-}
-
-/**
- * recorded-targets:build, caught on the way down as it doesn't bubble: in an Apply tray, a mark
- * on each target that took damage from this card, with the amount; for whoever owns the target, a
- * button that undoes it.
- */
-export function markApplied(event) {
-  const list = event.target;
-  if ( !list.closest?.("damage-application") ) return;
-  const message = game.messages.get(list.closest("[data-message-id]")?.dataset.messageId);
-  const applied = appliedOn(message);
-  if ( !applied.length ) return;
-  for ( const pill of list.querySelectorAll("target-pill") ) {
-    const tokens = Array.from(pill.querySelectorAll("option"), o => fromUuidSync(o.value, { strict: false }));
-    const taken = Array.from(pill.querySelectorAll("option"), o => keysOf(o.value))
-      .map(keys => applied.filter(e => keys.includes(e.target)).reduce((sum, e) => sum + e.amount, 0));
-    const amount = taken.reduce((sum, a) => sum + a, 0);
-    pill.querySelector(".steady-rolls-applied")?.remove();
-    if ( !amount ) continue;
-    const actors = tokens.filter((t, i) => taken[i] && t?.actor?.isOwner).map(t => t.actor);
-    const key = `STEADY_ROLLS.Applied.${actors.length ? "Undo" : ""}${(amount > 0) ? "Damage" : "Healing"}`;
-    const mark = document.createElement(actors.length ? "button" : "i");
-    mark.className = "steady-rolls-applied";
-    mark.dataset.tooltip = game.i18n.format(key, { amount: Math.abs(amount) });
-    mark.innerHTML = '<i class="fa-solid fa-heart-crack" inert></i><i class="fa-solid fa-clock-rotate-left" inert></i>';
-    if ( actors.length ) {
-      mark.type = "button";
-      mark.ariaLabel = mark.dataset.tooltip;
-      mark.addEventListener("click", async clicked => {
-        clicked.stopPropagation();
-        mark.disabled = true;
-        try { for ( const actor of actors ) await undoDamage(message, actor); }
-        catch(err) { console.error(`${MODULE_ID} | Could not undo the damage`, err); }
-      });
-    }
-    pill.prepend(mark);
-  }
 }

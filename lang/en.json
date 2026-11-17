@@ -65,10 +65,6 @@
           "Hint": "Right-click asks before skipping an area."
         }
       },
-      "FollowTargets": {
-        "Name": "Cards follow targets",
-        "Hint": "Your newest card follows your targets."
-      },
       "Rerolls": {
         "Name": "Rerolls",
         "Hint": "Who can reroll a single die from a roll's breakdown.",
@@ -91,13 +87,45 @@
       "Roll": "Roll the save",
       "RollAbility": "Roll a {ability} save",
       "AllRolled": "Your selected tokens already rolled this save. To change a result, reroll its dice.",
-      "SelectTokens": "Select tokens"
+      "SelectTokens": "Select tokens",
+      "Private": "Hidden save"
     },
     "Applied": {
-      "Damage": "Took {amount} damage from this card",
-      "Healing": "Healed {amount} by this card",
-      "UndoDamage": "Undo {amount} damage from this card",
-      "UndoHealing": "Undo {amount} healing from this card"
+      "Undo": "Undo on {name}: {what}"
+    },
+    "Apply": {
+      "One": "Apply to {name}",
+      "Many": "Apply to {count}",
+      "Waiting": "{count} still to save",
+      "Auto": "Auto",
+      "Changed": "Given {given}, now {amount}",
+      "Damage": "damage",
+      "Healing": "healing",
+      "Done": "Applied to {count}",
+      "UndoAll": "Undo all",
+      "Failed": "Couldn't apply to {name}"
+    },
+    "Target": {
+      "Critical": "Critical hit",
+      "Hit": "Hit",
+      "Miss": "Miss",
+      "Fumble": "Fumble",
+      "ACChanged": "Update AC to {now}"
+    },
+    "Effect": {
+      "Remove": "Remove {effect}",
+      "Give": "Give {effect}",
+      "LeaveOut": "Leave out {effect}"
+    },
+    "Death": {
+      "Success": {
+        "one": "{count} success",
+        "other": "{count} successes"
+      },
+      "Failure": {
+        "one": "{count} failure",
+        "other": "{count} failures"
+      }
     },
     "ResistNone": "No Legendary Resistance left",
     "StopArea": {
@@ -105,6 +133,36 @@
       "Content": "Use {item} without placing its measured template?",
       "Stop": "Skip to Use",
       "Keep": "Keep Placing"
+    },
+    "Amount": {
+      "damage": "{amount} damage",
+      "healing": "{amount} healing",
+      "temp": "{amount} temporary hit points",
+      "Incoming": "{amount} incoming",
+      "Taken": "{amount} taken",
+      "Healed": "{amount} healed",
+      "Off": "Left out: {amount}",
+      "Give": "Give {amount}",
+      "LeaveOut": "Leave out {amount}",
+      "TakeBack": "Take back: {amount}"
+    },
+    "Targets": {
+      "AddTargeted": "Add targeted tokens",
+      "AddSelected": "Add selected tokens",
+      "Remove": "Remove {name} from the targets"
+    },
+    "Pending": {
+      "damage": "Roll damage",
+      "healing": "Roll healing"
+    },
+    "Title": {
+      "check": "{ability} check",
+      "save": "{ability} save",
+      "death": "Death save"
+    },
+    "Defence": {
+      "Bypassed": "Bypassed",
+      "BypassedHint": "The attack bypasses it: set by its own features, not by hand."
     }
   },
   "TYPES": {

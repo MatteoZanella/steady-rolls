@@ -60,6 +60,89 @@ describe("d20 rolls", () => {
     expect(message.rolls[0].d20.results.map(r => r.result)).toEqual([7, 15]);
     expect(message.flavor).toBe("Longsword (DND5E.Advantage)");
   });
+
+  it("shows advantage as one radio group: disadvantage or advantage checked, or neither; checking the checked one goes back to normal", async () => {
+    const { decorateRolls } = await load();
+    const message = game.messages.add(new Message({ type: "attack", author: game.user.id, rolls: [await d20(1, 7, 15)] }));
+    let root = card(message);
+    decorateRolls(message, root);
+    const group = root.querySelector('[role="radiogroup"]');
+    expect([...group.children].map(r => [r.role, r.ariaLabel, r.ariaChecked])).toEqual([
+      ["radio", "DND5E.Disadvantage", "false"], ["radio", "DND5E.Advantage", "true"]
+    ]);
+    group.children[1].click();
+    await vi.waitFor(() => expect(message.rolls[0].options.advantageMode).toBe(0));
+    root = card(message);
+    decorateRolls(message, root);
+    expect([...root.querySelectorAll('[role="radio"]')].map(r => r.ariaChecked)).toEqual(["false", "false"]);
+  });
+
+  it("shows who can't change the roll only the mode in use, as a plain chip, and the dropped die behind the kept one", async () => {
+    const { decorateRolls } = await load();
+    const message = new Message({ type: "attack", author: "someone else", rolls: [await d20(-1, 7, 15)] });
+    const root = card(message);
+    decorateRolls(message, root);
+    expect(root.querySelector("button.steady-rolls-mode")).toBeNull();
+    expect(root.querySelector("span.steady-rolls-mode").ariaLabel).toBe("DND5E.Disadvantage");
+    expect([...root.querySelectorAll(".steady-rolls-d20")].map(d => [d.className, d.textContent])).toEqual([
+      ["steady-rolls-d20 dropped", "15"], ["steady-rolls-d20", "7"]
+    ]);
+    expect(root.querySelector("span.steady-rolls-mode").dataset.side).toBe("disadvantage");
+  });
+
+  it("colours a natural 20 or 1 on its die, kept or dropped", async () => {
+    const { decorateRolls } = await load();
+    const single = new Message({ type: "check", author: "someone else", rolls: [await d20(0, 1)] });
+    let root = card(single);
+    decorateRolls(single, root);
+    expect(root.querySelector(".d20die").dataset.steadyRollsNatural).toBe("min");
+    const pair = new Message({ type: "attack", author: "someone else", rolls: [await d20(1, 20, 1)] });
+    root = card(pair);
+    decorateRolls(pair, root);
+    expect([...root.querySelectorAll(".steady-rolls-d20")].map(d => d.dataset.steadyRollsNatural)).toEqual(["min", "max"]);
+  });
+
+  it("shows the breakdown inline, opened by the roll, and keeps it open across a redraw", async () => {
+    const { decorateRolls } = await load();
+    const message = new Message({ type: "check", author: "someone else", rolls: [await d20(0, 7)] });
+    const draw = () => {
+      document.body.innerHTML = `<div class="card"><section class="icon-row"><button class="dice-roll">
+        <span class="total"></span></button><div class="roll-breakdown" popover>7</div></section></div>`;
+      const root = document.querySelector(".card");
+      decorateRolls(message, root);
+      return root;
+    };
+    let root = draw();
+    const breakdown = () => root.querySelector(".roll-breakdown");
+    expect(breakdown().hasAttribute("popover")).toBe(false);
+    expect(breakdown().hasAttribute("data-steady-rolls-closed")).toBe(true);
+    expect(root.querySelector(".steady-rolls-roll").dataset.steadyRollsD20).toBe("check");
+    root.querySelector("button.dice-roll").click();
+    expect(breakdown().hasAttribute("data-steady-rolls-closed")).toBe(false);
+    expect(root.querySelector("button.dice-roll").ariaExpanded).toBe("true");
+    root = draw();
+    expect(breakdown().hasAttribute("data-steady-rolls-closed")).toBe(false);
+    root.querySelector("button.dice-roll").click();
+    root = draw();
+    expect(breakdown().hasAttribute("data-steady-rolls-closed")).toBe(true);
+  });
+});
+
+describe("death saves", () => {
+  it("records on the save's message the tally after it, as dnd5e counts it, full once the count ends", async () => {
+    const { onPostRollDeathSave, onRollDeathSave } = await load();
+    const subject = { system: { attributes: { death: { success: 1, failure: 2 } } } };
+    const message = new Message({ type: "save", author: game.user.id });
+    const tally = async (updates, outcome) => {
+      onRollDeathSave([{ parent: message }], { subject, updates, outcome });
+      await onPostRollDeathSave([{ parent: message }], { message, subject });
+      return message.getFlag(MODULE, "death");
+    };
+    expect(await tally({ "system.attributes.death.success": 2 })).toEqual({ success: 2, failure: 2 });
+    const reset = { "system.attributes.death.success": 0, "system.attributes.death.failure": 0 };
+    expect(await tally(reset, "stable")).toEqual({ success: 3, failure: 2 });
+    expect(await tally({ "system.attributes.death.failure": 3 }, "death")).toEqual({ success: 1, failure: 3 });
+  });
 });
 
 describe("critical damage", () => {
@@ -75,6 +158,19 @@ describe("critical damage", () => {
     decorateRolls(message, root);
     expect(pressed(root)).toEqual(["false"]);
     expect(root.querySelector("span.steady-rolls-mode")).toBeNull();
+  });
+
+  it("shows a critical switched by hand at once, while its new dice roll", async () => {
+    const { decorateRolls } = await load();
+    const message = await attackDamage(await damage({ isCritical: true }));
+    message.rolls[0].options[MODULE] = { ...message.rolls[0].options[MODULE], fresh: { "0": [1] } };
+    // Its new dice are marked in its breakdown (none here): dnd5e's aggregation, stubbed.
+    dnd5e.dice = { aggregateDamageRolls: rolls => rolls };
+    message.rolls[0].constructor.prototype.aggregateTerms ??= function() { return { dice: [] }; };
+    message.flags[MODULE] = { rolling: game.time.serverTime };
+    const root = card(message);
+    decorateRolls(message, root);
+    expect(pressed(root)).toEqual(["true"]);
   });
 
   it("shows the toggle disabled, with the reason, for damage changed by another module", async () => {
@@ -113,5 +209,32 @@ describe("critical damage", () => {
     await vi.waitFor(() => expect(hit.rolls[0].isCritical).toBe(true));
     expect(hit.rolls[0].formula).toBe("2d8 + 3");
     expect(hit.rolls[0].dice[0].results.map(r => r.result)).toEqual([5, 8]);
+  });
+});
+
+describe("roll card titles", () => {
+  const titled = (type, system) => ({ type, system });
+
+  it("names the ability, short, then what the test is for", async () => {
+    const { titleOf } = await load();
+    CONFIG.DND5E.skills = { acr: { label: "Acrobatics" } };
+    const named = (kind, ability) => `STEADY_ROLLS.Title.${kind} ${JSON.stringify({ ability })}`;
+    expect(titleOf(titled("check", { ability: "dex", skill: "acr" }))).toEqual(["Dex", "Acrobatics"]);
+    expect(titleOf(titled("check", { ability: "dex", type: "initiative" }))).toEqual(["Dex", "DND5E.Initiative"]);
+    // An ability alone says check or save.
+    expect(titleOf(titled("check", { ability: "str" }))).toEqual([named("check", "Str"), null]);
+    expect(titleOf(titled("save", { ability: "con", type: "concentration" }))).toEqual(["DND5E.Concentration", null]);
+    expect(titleOf(titled("save", { type: "death" }))).toEqual(["STEADY_ROLLS.Title.death", null]);
+    // Its DC, where dnd5e shows it.
+    const save = { ...titled("save", { ability: "str" }), rolls: [{ options: { target: 13 } }] };
+    expect(titleOf(save)).toEqual([named("save", "Str"), null]);
+    expect(titleOf({ ...save, shouldDisplayChallenge: true })).toEqual([named("save", "Str"), "DND5E.AbbreviationDC 13"]);
+    expect(titleOf({ ...save, system: { type: "concentration" }, shouldDisplayChallenge: true })).toEqual(["DND5E.Concentration", "DND5E.AbbreviationDC 13"]);
+  });
+
+  it("leaves other rolls to their flavor", async () => {
+    const { titleOf } = await load();
+    expect(titleOf(titled("damage", {}))).toBeNull();
+    expect(titleOf(titled("check", { ability: "spellcasting" }))).toBeNull();
   });
 });

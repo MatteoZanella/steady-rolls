@@ -1,0 +1,8 @@
+{{!-- A damage or healing card of its own ("again"): header, the roll as in a card, its targets. --}}
+<div class="chat-card">
+    {{> "dnd5e.card-header" }}
+</div>
+{{> "modules/steady-rolls/templates/damage-summary.hbs" }}
+{{#if targetList}}
+{{> "modules/steady-rolls/templates/target-rows.hbs" }}
+{{/if}}

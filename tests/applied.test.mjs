@@ -58,6 +58,17 @@ describe("applied damage", () => {
     expect(card.getFlag(MODULE, "applied").map(e => [e.target, e.amount])).toEqual([["Actor.goblin", 7], ["Actor.orc", 5]]);
   });
 
+  it("records temporary hit points granted, which have no amount, so they can be undone", async () => {
+    const applied = await import("../scripts/applied.mjs");
+    const card = damageCard();
+    const cleric = actor("Actor.cleric");
+    await applyDamage(applied, cleric, 0, { [`${HP}.value`]: 30, [`${HP}.temp`]: 8 }, card);
+    await written();
+    expect(card.getFlag(MODULE, "applied")).toEqual([{ target: "Actor.cleric", amount: 0, hp: { value: 0, temp: 8, tempmax: 0 } }]);
+    await applied.undoDamage(card, cleric);
+    expect(cleric.system.attributes.hp.temp).toBe(0);
+  });
+
   it("is undone by taking back its changes, keeping what happened since", async () => {
     const applied = await import("../scripts/applied.mjs");
     const card = damageCard();
@@ -66,7 +77,10 @@ describe("applied damage", () => {
     await written();
     goblin.system.attributes.hp.value = 20; // Hit again by something else.
     await applied.undoDamage(card, goblin);
-    expect(goblin.update).toHaveBeenLastCalledWith({ [`${HP}.value`]: 27, [`${HP}.temp`]: 5, [`${HP}.tempmax`]: 0 });
+    expect(goblin.update).toHaveBeenLastCalledWith(
+      { [`${HP}.value`]: 27, [`${HP}.temp`]: 5, [`${HP}.tempmax`]: 0 },
+      { dnd5e: { concentrationCheck: false } } // Hit points taken back are not damage.
+    );
     expect(card.getFlag(MODULE, "applied")).toEqual([]);
   });
 

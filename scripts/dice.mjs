@@ -58,7 +58,10 @@ export function maskRolling(message, root, own = null) {
       const dice = d20.matches(".steady-rolls-d20s") ? [...d20.children] : [d20];
       dice.forEach(d => d.classList.remove("dropped")); // Which die is kept is not known yet.
       const rolling = changed.length ? dice.filter(d => d.matches("[data-steady-rolls-new]")) : dice;
-      rolling.forEach(d => d.classList.add("steady-rolls-tumbling"));
+      rolling.forEach(d => {
+        d.classList.add("steady-rolls-tumbling");
+        delete d.dataset.steadyRollsNatural; // Its colour tells a natural 20 or 1.
+      });
     }
     const total = button.querySelector(".total");
     if ( total ) total.innerHTML = `<i class="fa-solid ${d20 ? "fa-dice-d20" : "fa-dice-d6"}" inert></i>\u200b`;

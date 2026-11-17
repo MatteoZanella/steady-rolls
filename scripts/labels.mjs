@@ -179,19 +179,19 @@ export function onPreRollInitiative(actor, roll) {
  */
 export function labelBreakdowns(message, root, own = null) {
   const { NumericTerm, OperatorTerm } = foundry.dice.terms;
-  const popovers = breakdownsOf(root, own);
+  const breakdowns = breakdownsOf(root, own);
   message.rolls.forEach((roll, i) => {
     const labels = roll.options?.[MODULE_ID]?.labels;
-    const popover = popovers[i];
-    if ( !labels?.length || !popover ) return;
+    const breakdown = breakdowns[i];
+    if ( !labels?.length || !breakdown ) return;
     const terms = roll.terms.filter(t => !(t instanceof OperatorTerm));
     if ( terms.length !== labels.length + 1 ) return; // The d20, then one term per part.
     const labelOf = new Map(terms.slice(1).map((t, k) => [t, labels[k]]));
     const write = (el, label) => { if ( el && label ) el.textContent = label; };
-    const diceRows = popover.querySelectorAll(".tooltip-part:not(.constant-term)");
+    const diceRows = breakdown.querySelectorAll(".tooltip-part:not(.constant-term)");
     roll.dice.forEach((die, k) => write(diceRows[k]?.querySelector(".total .label"), labelOf.get(die)));
     const constants = terms.filter(t => (t instanceof NumericTerm) && t.total);
-    const constantRows = popover.querySelectorAll(".constant-term");
+    const constantRows = breakdown.querySelectorAll(".constant-term");
     if ( constantRows.length !== constants.length ) return;
     constants.forEach((t, k) => write(constantRows[k].querySelector(".flavor"), labelOf.get(t)));
   });

@@ -138,8 +138,8 @@ describe("withStrikeUsage", () => {
     await roll(usage, "attack");
     await roll(usage, "damage");
     const after = await buttons(usage);
-    expect(after.rollAttack.label).toBe("STEADY_ROLLS.Again.attack");
-    expect(after.steadyRollsAgain.label).toBe("STEADY_ROLLS.Again.damage");
+    expect(after.rollAttack.label).toEqual({ value: "STEADY_ROLLS.Again.attack" }); // An icon: no short label.
+    expect(after.steadyRollsAgain.label).toEqual({ value: "STEADY_ROLLS.Again.damage" });
   });
 
   it("offers the next attack only on the newest card", async () => {

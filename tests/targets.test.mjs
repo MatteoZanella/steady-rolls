@@ -100,21 +100,6 @@ describe("item card targets", () => {
   });
 });
 
-describe("the card's target list", () => {
-  it("goes back to Targeted once the template's targets arrive, if dnd5e set it to Selected", async () => {
-    const { onPostUseTemplate } = await load();
-    const { onTargetsUpdate: onUpdateCardTargets } = await import("../scripts/common.mjs");
-    scene.tokens = [token("foe", HOSTILE)];
-    Hooks.on("updateChatMessage", onUpdateCardTargets);
-    const card = game.messages.add(new Message({ _targetState: { mode: "selected" } }));
-    await onPostUseTemplate(activity("creature"), {}, { message: card, templates: [region] });
-    expect(card._targetState.mode).toBe("");
-    card._targetState.mode = "selected";
-    await card.update({ "system.targets": [] });
-    expect(card._targetState.mode).toBe("selected");
-  });
-});
-
 describe("placing a template", () => {
   /** A template preview as dnd5e has Foundry draw it: not restricted. */
   const preview = () => ({ isPreview: true, renderFlags: { set: vi.fn() }, document: {
@@ -178,8 +163,8 @@ describe("placing a template", () => {
     await vi.waitFor(() => expect(canvas.regions._cancelPlacement).toHaveBeenCalled());
   });
 
-  it("brings the targets back when a right-click skips the template, and follows the user's again", async () => {
-    const { isTemplating, onDestroyRegion, onPreCreateTemplate, onRefreshRegion } = await load();
+  it("brings the targets back when a right-click skips the template", async () => {
+    const { onDestroyRegion, onPreCreateTemplate, onRefreshRegion } = await load();
     await game.settings.set("steady-rolls", "templates", { targets: true, stop: false });
     const shown = preview();
     onPreCreateTemplate(activity("creature"));
@@ -188,7 +173,6 @@ describe("placing a template", () => {
     shown.document.shapes = [];
     onDestroyRegion(shown);
     expect(canvas.tokens.setTargets).toHaveBeenLastCalledWith(["ally"]);
-    expect(isTemplating()).toBe(false);
   });
 
   it("leaves the targets to the placed template", async () => {
