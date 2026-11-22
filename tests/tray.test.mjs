@@ -23,7 +23,7 @@ describe("dnd5e's trays", () => {
     const own = new Message({ type: "damage", flags: { [MODULE]: { own: true } }, system: { origin: usage } });
     const context = await contextOf(own);
     expect(context.showTray).toBe(false);
-    expect(context.targetList).toEqual({ rows: [], canEdit: true }); // Empty: its add buttons, "No Targets".
+    expect(context.targetList).toEqual({ rows: [], pills: [], count: 0, canEdit: true }); // Empty: its add buttons, "No Targets".
     expect((await contextOf(new Message({ type: "damage" }))).showTray).toBe(true);
   });
 

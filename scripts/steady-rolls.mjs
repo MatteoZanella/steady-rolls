@@ -14,20 +14,21 @@
  * - saves.mjs: a save card's list of saves and targets still to roll; its Save button rolls for the selection
  * - concentration.mjs: a concentration save inside the prompt that asked for it
  * - armor.mjs: a target's armor class changed since its attack, updated from its row
- * - applied.mjs: damage applied, recorded on its card and undone from it
+ * - applied.mjs: damage applied, recorded on the actor it was applied to and undone from it
  * - targets.mjs: the tokens inside a placed template targeted, on the user and the item card
  * - settings.mjs: settings and the fast-forward menu
  */
 import { MODULE_ID, TEMPLATES, named, summariesOn } from "./common.mjs";
-import { markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
+import { markLanded, markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
 import { labelBreakdowns, onPostBuildD20, onPreRollInitiative } from "./labels.mjs";
 import { decorateRolls, onPostRollDeathSave, onRollDeathSave } from "./modes.mjs";
 import { SAVE_ROLLS_QUERY, onPostBuildRoll, onPostDamageRollConfiguration, onSaveRollsQuery } from "./rebuild.mjs";
 import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } from "./rerolls.mjs";
-import { onApplyDamage, onPreApplyDamage, onRecordQuery } from "./applied.mjs";
-import { onPreCreateSelfTarget, onTargetActor, onTargetsChanged, showAmounts, withTargetList } from "./list.mjs";
+import { onPreApplyDamage } from "./applied.mjs";
+import { onPreCreateSelfTarget, onTargetsChanged, refreshNewcomers, showAmounts, withTargetList } from "./list.mjs";
+import { onActorChange, onEffectChange, onItemChange } from "./redraw.mjs";
 import { onSaveCardRoll, refreshSaveSubjects, withSaveList } from "./saves.mjs";
-import { withConcentrationSave } from "./concentration.mjs";
+import { withConcentrationResult, withConcentrationSave } from "./concentration.mjs";
 import { onPreRoll, onPreUseActivity, registerSettings } from "./settings.mjs";
 import {
   addOwnCardButtons, hostOf, onPostUseActivity, onPreCreateMessage, onRollAttack, refreshCards,
@@ -55,13 +56,14 @@ function withSummaryTemplate(Base, summaryTemplate) {
 
 /**
  * A message's rolls inside `root` (its card, or its summary in another card: `own`): breakdown
- * labels, d20s and mode toggles, rerolls, and masking while dice roll.
+ * labels, d20s and mode toggles, rerolls, and masking while dice roll (then their landing).
  */
 function decorate(message, root, own = null) {
   labelBreakdowns(message, root, own);
   decorateRolls(message, root, own);
   decorateRerolls(message, root, own);
   maskRolling(message, root, own);
+  markLanded(message, root, own);
 }
 
 /**
@@ -125,8 +127,13 @@ function withFoldedRolls(Base) {
       let pinned = true; // ChatLog opens at the bottom.
       // A card's description opening or closing: its header stays where it is, the card grows or shrinks under it.
       let anchor = null;
+      // A target list folding or opening (from its caption, or a click on it folded): its caption stays.
       scroller.addEventListener("click", event => {
-        const header = event.target.closest?.('.card-header[data-action="toggleDescription"]');
+        const list = event.target.closest?.(".steady-rolls-targets");
+        const folds = list && !event.target.closest("button, a")
+          && (list.hasAttribute("data-steady-rolls-folded") || event.target.closest(".steady-rolls-caption[data-steady-rolls-fold]"));
+        const header = event.target.closest?.('.card-header[data-action="toggleDescription"]')
+          ?? (folds ? list.querySelector(":scope > .steady-rolls-caption") : null);
         if ( !header ) return;
         const top = header.getBoundingClientRect().top;
         clearTimeout(anchor?.timer);
@@ -183,6 +190,7 @@ function register(config) {
   for ( const type of ["damage", "healing"] ) if ( models[type] ) models[type] = withTargetList(withOwnCard(models[type]));
   models.usage = withTemplateTargets(withSaveList(withTargetList(withStrikeUsage(models.usage))));
   if ( models.prompt?.metadata?.actions?.roll ) models.prompt = withConcentrationSave(models.prompt);
+  if ( models.save ) models.save = withConcentrationResult(models.save);
   models[REROLL_TYPE] = rerollCardModel();
   if ( config.ChatMessage.documentClass ) {
     config.ChatMessage.documentClass = withStrikeCascade(config.ChatMessage.documentClass);
@@ -196,7 +204,6 @@ Hooks.once("init", () => {
   if ( game.system.id !== "dnd5e" ) return;
   registerSettings();
   if ( !register(CONFIG) ) return;
-  CONFIG.queries[`${MODULE_ID}.recordDamage`] = onRecordQuery;
   CONFIG.queries[SAVE_ROLLS_QUERY] = onSaveRollsQuery;
   // Partials of the card templates, registered under their paths.
   foundry.applications.handlebars.loadTemplates([
@@ -244,19 +251,30 @@ Hooks.once("init", () => {
   Hooks.on("preUpdateRegion", onPreUpdateRegion);
   Hooks.on("dnd5e.postCreateMeasuredTemplate", onPostCreateTemplate);
   Hooks.on("updateChatMessage", onTargetsChanged);
-  Hooks.on("controlToken", foundry.utils.debounce(refreshSaveSubjects, 50));
-  // What changes a target's row: its actor (hit points), its effects (given, Shield, cover), its items (armor).
-  for ( const hook of ["updateActor", "createActiveEffect", "updateActiveEffect", "deleteActiveEffect", "createItem", "updateItem", "deleteItem"] ) {
-    Hooks.on(hook, onTargetActor);
-  }
-  Hooks.on("createChatMessage", onSaveCardRoll);
+  // The Save and Add buttons name whom they act for: they follow what this user selects and targets.
+  const refreshButtons = foundry.utils.debounce(() => {
+    refreshSaveSubjects();
+    refreshNewcomers();
+  }, 50);
+  Hooks.on("controlToken", refreshButtons);
+  Hooks.on("targetToken", refreshButtons);
+  // A target's actor changed, or an effect or item in it: only the cards showing what changed (redraw.mjs).
+  Hooks.on("updateActor", onActorChange);
+  Hooks.on("createActiveEffect", effect => onEffectChange(effect));
+  Hooks.on("updateActiveEffect", onEffectChange);
+  Hooks.on("deleteActiveEffect", effect => onEffectChange(effect));
+  Hooks.on("createItem", item => onItemChange(item));
+  Hooks.on("updateItem", onItemChange);
+  Hooks.on("deleteItem", item => onItemChange(item));
+  Hooks.on("createChatMessage", message => onSaveCardRoll(message, { made: true }));
   Hooks.on("deleteChatMessage", onSaveCardRoll);
   Hooks.on("dnd5e.preApplyDamage", onPreApplyDamage);
-  Hooks.on("dnd5e.applyDamage", onApplyDamage);
   Hooks.on("dnd5e.postUseActivity", onPostUseTemplate);
   Hooks.on("dnd5e.postBuildD20TestRollConfig", onPostBuildD20);
   // Last, after the listeners of other modules, which may still add parts to the roll.
-  Hooks.once("ready", () => Hooks.on("dnd5e.postBuildRollConfig", onPostBuildRoll));
+  Hooks.once("ready", () => {
+    Hooks.on("dnd5e.postBuildRollConfig", onPostBuildRoll);
+  });
   Hooks.on("dnd5e.postDamageRollConfiguration", onPostDamageRollConfiguration);
   Hooks.on("dnd5e.preRollInitiative", onPreRollInitiative);
 });

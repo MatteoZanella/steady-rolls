@@ -71,6 +71,10 @@
         "Off": "No one",
         "GM": "GM only",
         "Owner": "GM and the roll's owner"
+      },
+      "ShowResisted": {
+        "Name": "Show Legendary Resistance",
+        "Hint": "Players see when a creature they don't own used Legendary Resistance on a save: a dragon in place of its total. Off, they see only that it succeeded."
       }
     },
     "Reroll": {
@@ -86,9 +90,9 @@
       "Pending": "Not rolled yet",
       "Roll": "Roll the save",
       "RollAbility": "Roll a {ability} save",
-      "AllRolled": "Your selected tokens already rolled this save. To change a result, reroll its dice.",
-      "SelectTokens": "Select tokens",
-      "Private": "Hidden save"
+      "RollFor": "Roll for {names}",
+      "Private": "Hidden save",
+      "Rolling": "Rolling"
     },
     "Applied": {
       "Undo": "Undo on {name}: {what}"
@@ -106,16 +110,23 @@
       "Failed": "Couldn't apply to {name}"
     },
     "Target": {
+      "SaveTotal": "Save total {total}",
       "Critical": "Critical hit",
       "Hit": "Hit",
       "Miss": "Miss",
       "Fumble": "Fumble",
-      "ACChanged": "Update AC to {now}"
+      "ACChanged": "Update AC to {now}",
+      "Success": "Success",
+      "Failure": "Failure",
+      "Given": "Given"
     },
     "Effect": {
       "Remove": "Remove {effect}",
       "Give": "Give {effect}",
-      "LeaveOut": "Leave out {effect}"
+      "LeaveOut": "Leave out {effect}",
+      "None": "none",
+      "GiveAll": "Click to give them all",
+      "LeaveOutAll": "Click to leave out those not given yet"
     },
     "Death": {
       "Success": {
@@ -128,6 +139,10 @@
       }
     },
     "ResistNone": "No Legendary Resistance left",
+    "Resist": {
+      "Uses": "Use Legendary Resistance ({value}/{max} left)",
+      "UndoHint": "Undo Legendary Resistance ({value}/{max} left)"
+    },
     "StopArea": {
       "Title": "Measured Template",
       "Content": "Use {item} without placing its measured template?",
@@ -138,18 +153,17 @@
       "damage": "{amount} damage",
       "healing": "{amount} healing",
       "temp": "{amount} temporary hit points",
-      "Incoming": "{amount} incoming",
-      "Taken": "{amount} taken",
-      "Healed": "{amount} healed",
-      "Off": "Left out: {amount}",
-      "Give": "Give {amount}",
-      "LeaveOut": "Leave out {amount}",
-      "TakeBack": "Take back: {amount}"
+      "LeaveOut": "Leave out {amount} (×0)",
+      "TakeBack": "Take back: {amount}",
+      "Given": "{amount}, given",
+      "Nothing": "Nothing to apply: {amount}",
+      "Auto": "Back to Auto: {amount}"
     },
     "Targets": {
-      "AddTargeted": "Add targeted tokens",
-      "AddSelected": "Add selected tokens",
-      "Remove": "Remove {name} from the targets"
+      "Remove": "Remove {name} from the targets",
+      "Add": "Add to the targets",
+      "AddNone": "Target or select tokens to add",
+      "AddListed": "{names} already listed"
     },
     "Pending": {
       "damage": "Roll damage",
@@ -162,8 +176,12 @@
     },
     "Defence": {
       "Bypassed": "Bypassed",
-      "BypassedHint": "The attack bypasses it: set by its own features, not by hand."
-    }
+      "BypassedHint": "The attack bypasses it: set by its own features, not by hand.",
+      "Counts": "counted",
+      "NotCounted": "not counted",
+      "Manual": "not counted, the multiplier is set by hand"
+    },
+    "NeedsGM": "needs the GM connected"
   },
   "TYPES": {
     "ChatMessage": {

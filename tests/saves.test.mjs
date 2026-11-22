@@ -22,9 +22,9 @@ class Usage {
   _getButtonGroupContextOptions() { return [{ onClick: () => (this.rolled = this.evaluatedTargets) }]; }
 }
 
-/** A save card whose saves were rolled by these token uuids. */
-function saveCard(rolledBy = []) {
-  const card = new Message({ activity: { type: "save" }, system: { rendersSummaries: true, targets: [] } });
+/** A save card with these targets (token uuids), whose saves were rolled by these token uuids. */
+function saveCard(rolledBy = [], targets = []) {
+  const card = new Message({ activity: { type: "save" }, system: { rendersSummaries: true, targets: targets.map(token => ({ token })) } });
   card.getAssociatedRolls = () => rolledBy.map(uuid => ({ getAssociatedToken: () => ({ uuid }) }));
   return card;
 }
@@ -39,6 +39,7 @@ const click = (dataset = {}) => model._onClickAction({}, { dataset: { action: "r
 
 beforeEach(() => {
   game.settings.register("dnd5e", "chatCardSummary", { default: true });
+  game.user.targets = new Set();
   Object.assign(globalThis, {
     Actor,
     canvas: { tokens: { controlled: [] } },
@@ -47,28 +48,35 @@ beforeEach(() => {
 });
 
 describe("the Save button", () => {
-  it("rolls for the selected tokens this user owns, not the card's targets", async () => {
-    await load(saveCard());
-    const mine = token("mine");
-    canvas.tokens.controlled = [mine, token("theirs", false)];
+  it("rolls for the user's selected tokens still to save, listed or not (they join with their save), not others'", async () => {
+    const [mine, theirs, fresh] = [token("mine"), token("theirs", false), token("fresh")];
+    await load(saveCard([], [mine.document.uuid, theirs.document.uuid]));
+    canvas.tokens.controlled = [mine, theirs, fresh];
     click();
-    expect(model.rolled).toEqual([mine]);
+    expect(model.rolled).toEqual([mine, fresh]);
   });
 
-  it("rolls for the user's character when nothing is selected, if it has a token on the scene", async () => {
-    await load(saveCard());
-    game.user.character = new Actor("Actor.pc");
-    expect(model.evaluatedTargets).toEqual([]);
+  it("rolls for the targeted tokens before the selected ones", async () => {
+    const [aimed, chosen] = [token("aimed"), token("chosen")];
+    await load(saveCard([], [aimed.document.uuid, chosen.document.uuid]));
+    game.user.targets = new Set([aimed]);
+    canvas.tokens.controlled = [chosen];
+    click();
+    expect(model.rolled).toEqual([aimed]);
+  });
+
+  it("rolls for the user's character when nothing is selected, if its token is to save", async () => {
     const pc = token("pc");
+    await load(saveCard([], [pc.document.uuid]));
+    game.user.character = new Actor("Actor.pc");
     game.user.character.getActiveTokens = () => [pc];
     click();
     expect(model.rolled).toEqual([pc]);
   });
 
   it("skips tokens that already rolled, and rolls nothing if all did", async () => {
-    const done = token("done");
-    const fresh = token("fresh");
-    await load(saveCard([done.document.uuid]));
+    const [done, fresh] = [token("done"), token("fresh")];
+    await load(saveCard([done.document.uuid], [done.document.uuid, fresh.document.uuid]));
     canvas.tokens.controlled = [done, fresh];
     click();
     expect(model.rolled).toEqual([fresh]);
@@ -77,7 +85,35 @@ describe("the Save button", () => {
     canvas.tokens.controlled = [done];
     click();
     expect(model.rolled).toBeUndefined();
-    expect(ui.notifications.warn).toHaveBeenCalledWith("STEADY_ROLLS.Save.AllRolled", { localize: true });
+    expect(ui.notifications.warn).toHaveBeenCalledWith("DND5E.ActionWarningNoToken", { localize: true });
+  });
+});
+
+describe("a save card's two buttons", () => {
+  it("split the GM's selection: Roll for the creature (listed or not), Add for a player's character, which its player rolls", async () => {
+    game.user.isGM = true;
+    const { pick } = await import("../scripts/list.mjs");
+    const piece = (id, hasPlayerOwner) => ({ name: id, actor: { uuid: `Actor.${id}`, isOwner: true, hasPlayerOwner }, document: { uuid: `Scene.s.Token.${id}` } });
+    const [akra, spawn, ghost] = [piece("akra", true), piece("spawn", false), piece("ghost", false)];
+    const card = saveCard([], [ghost.document.uuid, akra.document.uuid]);
+    await load(card);
+    canvas.tokens.controlled = [akra, spawn, ghost];
+    const { rolls, tokens } = pick(card);
+    expect([rolls, tokens]).toEqual([[spawn, ghost], []]); // Akra listed: neither rolled by the GM nor added again.
+    canvas.tokens.controlled = [piece("beiro", true)];
+    expect(pick(card).tokens.map(t => t.name)).toEqual(["beiro"]);
+    expect(pick(card).rolls).toEqual([]);
+  });
+
+  it("roll for whom the user rolls: its own; for the GM, a creature no player owns", async () => {
+    const { rollsFor } = await import("../scripts/access.mjs");
+    const npc = { actor: { isOwner: true, hasPlayerOwner: false } };
+    const pc = { actor: { isOwner: true, hasPlayerOwner: true } };
+    const other = { actor: { isOwner: false, hasPlayerOwner: true } };
+    game.user.isGM = true;
+    expect([npc, pc].map(rollsFor)).toEqual([true, false]); // A player's character: its player rolls it.
+    game.user.isGM = false;
+    expect([pc, other].map(rollsFor)).toEqual([true, false]);
   });
 });
 
@@ -144,6 +180,21 @@ describe("joining a save", () => {
     expect(canvas.tokens.setTargets).not.toHaveBeenCalled(); // The caster's targets stay theirs.
   });
 
+  it("doesn't list or bring back a target removed by hand when another saves, but does once it saves again", async () => {
+    const { onSaveCardRoll, saveRows } = await import("../scripts/saves.mjs");
+    const named = id => new Message({ type: "save", alias: id, getAssociatedToken: () => doc(id) });
+    const [gone, other] = [named("gone"), named("other")];
+    const card = setup({ targets: [], saves: [gone, other] });
+    card.flags["steady-rolls"] = { removed: ["Scene.s.Token.gone"] }; // Removed from its row after it saved.
+    await onSaveCardRoll(other, { made: true });
+    expect(card.system.targets.map(t => t.token)).toEqual(["Scene.s.Token.other"]);
+    dnd5e.dataModels.chatMessage.fields.TargetsField.resolve = () => ({});
+    expect(saveRows(card, []).map(r => r.key)).toEqual(["Scene.s.Token.other"]);
+    await onSaveCardRoll(gone, { made: true }); // It saves again: it takes part.
+    expect(card.system.targets.map(t => t.token)).toEqual(["Scene.s.Token.other", "Scene.s.Token.gone"]);
+    expect(card.getFlag("steady-rolls", "removed")).toEqual([]);
+  });
+
   it("keeps both of two saves made together, though the card's update takes time", async () => {
     const { onSaveCardRoll } = await import("../scripts/saves.mjs");
     const saves = [save(doc("one")), save(doc("two"))];
@@ -184,6 +235,37 @@ describe("the save list", () => {
     }));
     const card = new Message({ system: { targets: [] } });
     card.getAssociatedRolls = () => [lurker];
-    expect(saveRows(card, [])).toEqual([{ key: "lurker", name: "Lurker", private: true, target: false }]);
+    expect(saveRows(card, [])).toEqual([expect.objectContaining({ key: "lurker", name: "Lurker", private: true, target: false })]);
+  });
+
+  it("tells a pill a save's outcome only where dnd5e shows it to this user (the card's DC), else its total", async () => {
+    const { saveRows } = await import("../scripts/saves.mjs");
+    dnd5e.dataModels.chatMessage = { fields: { TargetsField: { resolve: () => ({}) } } };
+    const card = new Message({ system: { targets: [] } });
+    // dnd5e's displayResult: the challenge of the card it was made on; its own (this user's save) doesn't count.
+    const save = name => game.messages.add(new Message({
+      type: "save", alias: name, shouldDisplayChallenge: true, rolls: [{ total: 14, isSuccess: true, isFailure: false }],
+      system: { get displayResult() { return !!card.shouldDisplayChallenge; } },
+      getAssociatedToken: () => ({ uuid: name, name })
+    }));
+    card.getAssociatedRolls = () => [save("Mine"), save("Theirs")];
+    // A GM's spell, challengeVisibility "player": its DC hidden, so no outcome, even of this user's own save.
+    expect(saveRows(card, []).map(r => [r.name, r.result, r.total])).toEqual([["Mine", null, 14], ["Theirs", null, 14]]);
+    card.shouldDisplayChallenge = true; // This user sees the DC they were against (its own spell): it knows both outcomes.
+    expect(saveRows(card, []).map(r => r.result)).toEqual(["success", "success"]);
+  });
+});
+
+describe("a concentration save in its prompt", () => {
+  it("shows its success or failure as on its own card: by its own challenge, not the prompt's author's", async () => {
+    const { withConcentrationResult } = await import("../scripts/concentration.mjs");
+    class Save { get displayResult() { return "origin's"; } }
+    const Model = withConcentrationResult(Save);
+    const of = (origin, own) => Object.assign(new Model(), { origin, parent: { shouldDisplayChallenge: own } });
+    const prompt = { type: "prompt", system: { buttons: [{ type: "concentration" }] } };
+    expect([of(prompt, true), of(prompt, false)].map(s => s.displayResult)).toEqual([true, false]);
+    // A save on an item card, or a prompt for something else: dnd5e's, from its origin.
+    expect(of({ type: "usage", system: {} }, true).displayResult).toBe("origin's");
+    expect(of({ type: "prompt", system: { buttons: [{ type: "save" }] } }, true).displayResult).toBe("origin's");
   });
 });

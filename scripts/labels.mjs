@@ -5,13 +5,12 @@
  * bonus (`@ruleBonus`) is split per effect only when the pieces rebuild dnd5e's formula, so the
  * total never changes.
  */
-import { MODULE_ID } from "./common.mjs";
+import { MODULE_ID, localize } from "./common.mjs";
 import { breakdownsOf } from "./rebuild.mjs";
 
 const PLAIN_NUMBER = /^\s*[+-]?\d+\s*$/;
 const SINGLE_TERM = /^\s*[+-]?[\w@.]+\s*$/;
 
-const localize = key => game.i18n.localize(key);
 const normalize = formula => String(formula ?? "").replace(/\s+/g, " ").trim();
 
 /** Whether pieces add up to a formula: the same terms, in any order, with roll data resolved. */

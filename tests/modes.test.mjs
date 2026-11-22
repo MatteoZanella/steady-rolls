@@ -47,6 +47,23 @@ describe("d20 rolls", () => {
     expect(toggles(root)).toEqual([]);
   });
 
+  it("shows the owner of the actor who rolled its toggles disabled, saying why, while no GM can save a change", async () => {
+    const { decorateRolls } = await load();
+    const message = new Message({ type: "attack", author: "the GM", rolls: [await d20(0, 7)] });
+    message.getAssociatedActor = () => ({ testUserPermission: () => true });
+    game.users.activeGM = null;
+    const root = card(message);
+    decorateRolls(message, root);
+    expect(toggles(root).map(t => [t.ariaDisabled, t.ariaLabel])).toEqual([
+      ["true", "DND5E.Disadvantage · STEADY_ROLLS.NeedsGM"], ["true", "DND5E.Advantage · STEADY_ROLLS.NeedsGM"]
+    ]);
+    game.users.activeGM = { query: vi.fn() };
+    const again = card(message);
+    decorateRolls(message, again);
+    expect(toggles(again).map(t => !!t.ariaDisabled)).toEqual([false, false]); // The GM saves the change.
+    delete game.users.activeGM;
+  });
+
   it("switches to advantage keeping the die rolled, and tags the flavor", async () => {
     const { decorateRolls } = await load();
     const message = game.messages.add(new Message({
@@ -171,6 +188,19 @@ describe("critical damage", () => {
     const root = card(message);
     decorateRolls(message, root);
     expect(pressed(root)).toEqual(["true"]);
+  });
+
+  it("shows a critical switched by hand while the whole damage rolls again (switched while it rolled), and keeps one not shown from being switched off", async () => {
+    const { decorateRolls } = await load();
+    const message = await attackDamage(await damage({ isCritical: true }));
+    message.flags[MODULE] = { rolling: game.time.serverTime };
+    const root = card(message);
+    decorateRolls(message, root);
+    expect(toggles(root)[0].ariaDisabled).toBe("true"); // The attack's critical, not shown yet.
+    message.rolls[0].options[MODULE] = { ...message.rolls[0].options[MODULE], hand: true };
+    const again = card(message);
+    decorateRolls(message, again);
+    expect(pressed(again)).toEqual(["true"]);
   });
 
   it("shows the toggle disabled, with the reason, for damage changed by another module", async () => {

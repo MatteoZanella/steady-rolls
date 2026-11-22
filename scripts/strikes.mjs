@@ -11,8 +11,9 @@
  * `own` on damage with a card of its own.
  * dnd5e has no damage-to-attack link: its Damage button uses the latest attack.
  */
-import { DAMAGE_TYPES, MODULE_ID, TEMPLATES, hasDamage, isUsage, named, summariesOn } from "./common.mjs";
+import { DAMAGE_TYPES, MODULE_ID, TEMPLATES, attempt, hasDamage, isUsage, named, summariesOn, usageOf } from "./common.mjs";
 import { diceLanded, releaseDice } from "./dice.mjs";
+import { redraw } from "./redraw.mjs";
 
 const STRIKE_TEMPLATE = `${TEMPLATES}/strike-card.hbs`;
 const USAGE_TEMPLATE = `${TEMPLATES}/usage-card.hbs`;
@@ -78,11 +79,6 @@ export function hostOf(message) {
     if ( isStrikeCard(attack) && (attack.system.origin?.id === usage.id) ) return attack;
   }
   return usage;
-}
-
-/** The usage card of a card: itself, or a strike card's origin. */
-function usageOf(host) {
-  return isUsage(host) ? host : host.system.origin;
 }
 
 /** Rolls shown inside a card, in the order they were made. */
@@ -151,7 +147,7 @@ export function refreshCards(message, changes) {
       if ( isStrikeCard(attack) && (attack.id !== message.id) ) cards.add(attack);
     }
   }
-  for ( const card of cards ) if ( game.messages.has(card.id) ) ui.chat?.updateMessage(card);
+  for ( const card of cards ) redraw(card, `${message.type} ${message.id} ${createdOrDeleted ? "made or deleted" : "changed"}`);
 }
 
 /**
@@ -198,11 +194,8 @@ async function onAgainAction(event, target) {
 async function rollFromCard(usage, event, target, options) {
   const host = game.messages.get(target.closest("[data-steady-rolls-host]")?.dataset.steadyRollsHost) ?? usage;
   target.disabled = true;
-  try {
-    await rollStrikeDamage(usage, attackOf(host), event, options);
-  } finally {
-    target.disabled = false;
-  }
+  await attempt("roll the damage", () => rollStrikeDamage(usage, attackOf(host), event, options));
+  target.disabled = false;
 }
 
 /** A button as its "again" version: its icon with a plus, its own tooltip, and optionally another action. */
@@ -479,7 +472,7 @@ export function onPostUseActivity(activity, usageConfig, results) {
   if ( (activity.type !== "save") || !activity.damage?.parts?.length ) return;
   if ( !game.settings.get(MODULE_ID, "autoSaveDamage") || (usageConfig.subsequentActions === false) ) return;
   const usage = results?.message;
-  if ( usage?.id && game.messages.has(usage.id) ) rollStrikeDamage(usage, null, usageConfig.event);
+  if ( usage?.id && game.messages.has(usage.id) ) attempt("roll the save's damage", () => rollStrikeDamage(usage, null, usageConfig.event));
 }
 
 /** Automatic damage after an attack from a card. */

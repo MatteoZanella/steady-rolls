@@ -456,7 +456,10 @@ function install() {
       settings: createSettings(),
       keybindings: { get: () => [] },
       time: { serverTime: 1_000_000 },
-      i18n: { localize: key => key, format: (key, data) => `${key} ${JSON.stringify(data)}` }
+      i18n: {
+        localize: key => key, format: (key, data) => `${key} ${JSON.stringify(data)}`,
+        getListFormatter: () => new Intl.ListFormat("en")
+      }
     },
     ui: { notifications: { warn: vi.fn() }, chat: { updateMessage: vi.fn() } },
     ChatMessage: {

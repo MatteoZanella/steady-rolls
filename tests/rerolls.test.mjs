@@ -34,9 +34,10 @@ const result = message => message.rolls[0].d20.results[0].result;
 const items = root => [...root.querySelectorAll("li.roll")];
 
 describe("rerolling a die", () => {
-  it("rolls the die again, keeps the old value crossed out, and posts an info card as the user", async () => {
+  it("rolls the die again, keeps the old value crossed out, and posts an info card as the roll's actor, not the user's selection", async () => {
     await load();
     const message = await attack(3);
+    message.speaker = { actor: "krusk", token: "t1", alias: "Krusk" }; // Another actor selected: getSpeaker would say it.
     const [die] = items(await render(message));
     expect(die.classList).toContain("steady-rolls-rerollable");
     nextFaces(17);
@@ -45,7 +46,7 @@ describe("rerolling a die", () => {
     expect(result(message)).toBe(17);
     const [card] = ChatMessage.implementation.create.mock.calls[0];
     expect(card).toMatchObject({
-      type: `${MODULE}.reroll`, speaker: { alias: game.user.name },
+      type: `${MODULE}.reroll`, speaker: { actor: "krusk", token: "t1", alias: "Krusk" },
       system: { message: message.id, roll: 0, faces: 20, before: 3, after: 17 }
     });
     const [old, current] = items(await render(message));

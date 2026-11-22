@@ -5,7 +5,7 @@ import { Message } from "./helpers/foundry.mjs";
 function world(actors) {
   globalThis.fromUuidSync = uuid => (uuid?.includes(".Token.") ? { actor: actors[uuid] } : actors[uuid]) ?? null;
 }
-const actor = (ac, statuses = []) => ({ statuses: new Set(statuses), system: { attributes: { ac: { value: ac } } } });
+const actor = (ac, statuses = []) => ({ statuses: new Set(statuses), system: { attributes: { ac: { value: ac } } }, testUserPermission: () => false });
 
 describe("a target's armor class", () => {
   it("is compared with the one its attack recorded; total cover is no AC", async () => {

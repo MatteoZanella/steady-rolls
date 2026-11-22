@@ -2,7 +2,7 @@
  * A target's armor class as its attack recorded it, and as it is now. dnd5e records each target's
  * AC on the attack when it is rolled and decides hit or miss from it; the card keeps it so, as a
  * record. When the target's AC changes (Shield, an effect, armor), its row shows a refresh button
- * to who may change the attack (redrawn as its actor changes, list.mjs onTargetActor): clicked,
+ * to who may change the attack (redrawn as its actor changes: redraw.mjs, "ac"): clicked,
  * the recorded AC becomes the current one, and hit or miss follows. Nothing changes on its own:
  * when Shield ends, past attacks stay as they were.
  */

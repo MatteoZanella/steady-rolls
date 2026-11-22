@@ -9,8 +9,9 @@
  * Only where dnd5e folds rolls into their card (its card summaries): otherwise its cards and
  * trays are dnd5e's, each damage roll with its own Apply.
  * Targets are explicit: what the card captured (its targets at use, a placed template, a token that
- * saves; the user's own token for an activity that affects only them), plus what its author or the
- * GM adds from the caption (their targeted or selected tokens) or removes from a row. Nothing else
+ * saves; the user's own token for an activity that affects only them), plus what is added from
+ * its Add button (newcomers: the user's targeted tokens, else selected, else character; for its
+ * author and the GM only), what joins with its save, or removed from a row. Nothing else
  * changes them. They are written on the message that owns them (targetsOwner).
  * The amounts are dnd5e's: a `damage-application` element, never shown, does the tray's own
  * calculation (the save's half or none, defences, each target's options) and Actor5e#applyDamage
@@ -18,32 +19,48 @@
  * target takes nothing, and a target still to save, or whose save still rolls, is left out until
  * its save is known: Apply goes to those that are ready and says how many.
  * A row's drawer, opened from its save or its amount, holds the save's breakdown and controls, the
- * target's damage options (dnd5e's multipliers, defences to ignore) and, past two, the card's
- * effects. An amount applied stays as applied, with its undo; if the target would now take
- * another, it is marked.
+ * target's defences (shown, as dnd5e counts them) and multipliers (Auto: as dnd5e works it out, its
+ * defences, the save's half, a miss's nothing; or set by hand, ×0 to ×2: the final multiplier of
+ * what was rolled, its defences not counted) and, past two, the card's effects. An amount applied
+ * stays as applied, with its undo; if the target would now take another, it is marked.
+ * What a target gets, its amount and each effect, is in one of four states, the same words and
+ * looks everywhere (styles: "the four states"): waiting (its outcome not known yet), to apply,
+ * applied (gold), nothing to apply (0, or an effect left out: grey), set as one attribute
+ * (common.mjs setState) on each amount, effect, stack, row and pill. A target with nothing to apply
+ * and nothing applied is "nothing" as a whole: never gold.
  * Effects: a toggle each, on by the outcome (off on a miss; on a save card, on a failure, and on a
  * success only for an effect dnd5e applies on a save); a click changes it, or removes the effect
  * once applied. dnd5e's `effect-application`, never shown, applies them, as from its tray.
+ * Its parts: this file draws and fills the list and handles its clicks; amounts.mjs what a target
+ * takes; effects.mjs what it gets; apply.mjs Apply and undo; morph.mjs folding; who sees and does
+ * what is access.mjs's, and what redraws it redraw.mjs's. A part changes a card, then card.fill().
  */
 import {
-  DAMAGE_TYPES, MODULE_ID, PENDING, ROLLING, badge, element, hasDamage, isOpen, isSaveCard, isUsage, named, rolledOn,
-  rollerOf, setOpen, summariesOn, targetKey
-} from "./common.mjs";
-import { appliedOn, flush, keysOf, undoDamage } from "./applied.mjs";
+  appliesDamage, appliesDamageTo, attackSight, editsTargets, givesEffects, isRow, rollsFor, seesEffects, tierOf, visibleDamage
+} from "./access.mjs";
+import {
+  INLINE, amountCell, damageSection, defenceChips, engineFor, matters, onAmount, onMultiplier, section, takes
+} from "./amounts.mjs";
+import { appliedLine, applyButton, gaveTo, undoAll, undoButton } from "./apply.mjs";
 import { changedAC, updateAC } from "./armor.mjs";
+import {
+  DAMAGE_TYPES, MODULE_ID, PENDING, ROLLING, actorOf, attempt, element, fewNames, format, hasDamage, inTurn, isOpen,
+  isSaveCard, isUsage, localize, memoOf, named, quiet, rolledOn, rollerOf, setOpen, setState, summariesOn, targetKey, usageOf
+} from "./common.mjs";
 import { isRolling } from "./dice.mjs";
+import { appliedEffect, chosenFor, effectStack, effectToggle, onEffect, onStack } from "./effects.mjs";
+import { morph } from "./morph.mjs";
+import { declare, redraw } from "./redraw.mjs";
 import { attackOf, isOwnCard, rollsOf } from "./strikes.mjs";
 
-const localize = key => game.i18n.localize(key);
-const format = (key, data) => game.i18n.format(key, data);
-
-/** Defence chips and effect toggles shown in a row; past that, a count. */
-const SHOWN = 2;
-
-/** The damage or healing a card shows, if this user can see it: a damage card's own. */
-function damageOf(host) {
+/**
+ * A card's damage or healing roll: a damage card's own, else the first rolled into it, seen by this
+ * user or not (whispered to others). Its records are kept by it (applied.mjs); what a user sees of
+ * its amounts is access.mjs visibleDamage of it: one roll for both, so a row and a pill never read two.
+ */
+function damageRollOf(host) {
   const rolls = DAMAGE_TYPES.has(host.type) ? [host] : rollsOf(host);
-  return rolls.find(m => DAMAGE_TYPES.has(m.type) && m.visible) ?? null;
+  return rolls.find(m => DAMAGE_TYPES.has(m.type)) ?? null;
 }
 
 /**
@@ -54,7 +71,7 @@ function damageOf(host) {
 export function targetsOwner(host) {
   const attack = attackOf(host);
   if ( attack?.type === "attack" ) return attack;
-  return isUsage(host) ? host : (host.system.origin ?? null);
+  return usageOf(host);
 }
 
 /** Whether an activity rolls damage or healing. */
@@ -64,15 +81,14 @@ function rollsDamage(activity) {
 
 /** Whether a card deals damage or healing (a damage card, or rolled or to roll), or has effects: its targets have something to take. */
 function affects(host) {
-  if ( DAMAGE_TYPES.has(host.type) || damageOf(host) ) return true;
-  const usage = isUsage(host) ? host : host.system.origin;
+  if ( damageRollOf(host) ) return true;
+  const usage = usageOf(host);
   return rollsDamage(host.getAssociatedActivity?.()) || !!usage?.system?.effects?.length;
 }
 
 /** Whether a card's damage or healing is still to roll: its activity has some, and none was rolled into it, seen or not. */
 function pendsDamage(host) {
-  if ( DAMAGE_TYPES.has(host.type) ) return false;
-  return rollsDamage(host.getAssociatedActivity?.()) && !rollsOf(host).some(m => DAMAGE_TYPES.has(m.type));
+  return rollsDamage(host.getAssociatedActivity?.()) && !damageRollOf(host);
 }
 
 /**
@@ -94,8 +110,9 @@ function attackOutcome(isMiss, roll) {
 /**
  * The rows of a card that isn't a save's: the targets of its attack, hits first as dnd5e sorts
  * them, or of the card when it deals damage or has effects; null for a card without a list. Hit or
- * miss and armor class follow dnd5e's visibility: a user who may not know the outcome ("unknown")
- * is not shown what the target takes. A target whose AC changed since (armor.mjs) has `acNow`,
+ * miss and armor class follow dnd5e's visibility (attackRollVisibility), but for a target this user
+ * may observe: its sheet shows its AC, and the attack its total, so both are known anyway. A user
+ * who may not know the outcome ("unknown") is not shown what the target takes. A target whose AC changed since (armor.mjs) has `acNow`,
  * for who may change the attack.
  */
 export function targetRows(host) {
@@ -103,15 +120,16 @@ export function targetRows(host) {
   const row = (key, data) => ({ key, ...data, target: true });
   const acText = ac => ((ac === null) ? "∞" : ac);
   if ( attack?.type === "attack" ) {
-    const canEdit = attack.canUserModify(game.user, "update");
+    const canEdit = editsTargets(attack);
     const rolling = isRolling(attack);
     return attack.system._prepareTargetsContext().map(t => {
-      const changed = (t.showAC && canEdit) ? changedAC(t) : null;
+      const { ac: showAC, result: showResult } = attackSight(t, actorOf(targetKey(t)));
+      const changed = (showAC && canEdit) ? changedAC(t) : null;
       // While the attack's dice roll, its outcome would tell the result: unknown, its AC alone.
-      const outcome = (t.showResult && !rolling) ? attackOutcome(t.isMiss, attack.rolls[0]) : "unknown";
-      const ac = t.showAC ? acText(t.hasAC ? t.ac : null) : null;
+      const outcome = (showResult && !rolling) ? attackOutcome(t.isMiss, attack.rolls[0]) : "unknown";
+      const ac = showAC ? acText(t.hasAC ? t.ac : null) : null;
       return row(targetKey(t), {
-        name: t.name, img: t.img, outcome, ac, shield: shieldOf(outcome, ac),
+        name: t.name, img: t.img, outcome, ac, shield: shieldOf(outcome, ac), hidden: !showResult,
         acNow: changed ? { label: format("STEADY_ROLLS.Target.ACChanged", { now: acText(changed.now) }) } : undefined
       });
     });
@@ -120,10 +138,78 @@ export function targetRows(host) {
   return (targetsOwner(host)?.system.targets ?? []).map(t => row(targetKey(t), { name: t.name, img: t.img }));
 }
 
-/** A card's list as its template draws it: its rows, and whether this user may change its targets. Null without one. */
+/** A pill's mark by outcome: its icon, tone and name. */
+const GLANCES = {
+  crit: ["fa-check-double", "good", "STEADY_ROLLS.Target.Critical"],
+  hit: ["fa-check", "good", "STEADY_ROLLS.Target.Hit"],
+  miss: ["fa-xmark", "bad", "STEADY_ROLLS.Target.Miss"],
+  fumble: ["fa-xmark", "bad", "STEADY_ROLLS.Target.Fumble"],
+  success: ["fa-check", "good", "STEADY_ROLLS.Target.Success"],
+  resisted: ["fa-dragon", "good", "DND5E.LegendaryResistance.Resisted"],
+  failure: ["fa-xmark", "bad", "STEADY_ROLLS.Target.Failure"],
+  pending: ["fa-hourglass-half", null, "STEADY_ROLLS.Save.Pending"],
+  rolling: ["fa-dice-d20 steady-rolls-spinner", null, "STEADY_ROLLS.Save.Rolling"]
+};
+
+/**
+ * What a pill tells of its target, after its name: the outcome dnd5e lets this user know (hit or
+ * miss, a save's success or failure), else a save's total, "?" for a save this user can't see, or
+ * that it is still to come. Against an attack whose target's AC dnd5e shows this user
+ * (attackRollVisibility "all"), the AC, as its row's shield shows it: the number on a shield, green
+ * or red by the outcome. Null if nothing.
+ */
+function glanceOf(row) {
+  const [icon, tone, key] = GLANCES[row.rolling ? "rolling" : (row.pending ? "pending" : (row.resisted ? "resisted" : (row.result ?? row.outcome)))] ?? [];
+  // In a pill, a number says what it is: an AC wears the shield, a save's total the d20, as a damage taken wears its type (amountCell).
+  if ( row.ac !== undefined && row.ac !== null ) return { text: String(row.ac), kind: "fa-shield", tone, label: row.shield?.label };
+  if ( icon ) return { icon, tone, label: localize(key) };
+  const die = "fa-dice-d20";
+  if ( row.private ) return { text: "?", kind: die, label: localize("STEADY_ROLLS.Save.Private") };
+  return Number.isFinite(row.total) ? { text: String(row.total), kind: die, label: format("STEADY_ROLLS.Target.SaveTotal", { total: row.total }) } : null;
+}
+
+/**
+ * Whether a target that made its save gets anything from the card, as far as everyone knows (the
+ * activity, not the target's defences): damage not negated by a success, or an effect dnd5e
+ * applies on a save. Unknown (no activity): true, never claiming "nothing".
+ */
+function givesOnSuccess(host) {
+  const activity = usageOf(host)?.getAssociatedActivity?.() ?? host.getAssociatedActivity?.();
+  if ( !activity ) return true;
+  const damage = hasDamage(activity) && (activity.damage?.onSave !== "none");
+  return damage || !!activity.healing || !!activity.effects?.some(e => e.onSave);
+}
+
+/**
+ * A pill's state at rest, before anything is given (markGiven: gold once given), from what everyone
+ * knows of its target: nothing to apply, after a miss or a save that negates everything (grey);
+ * waiting for its save; else none (as is: what it takes is not this user's to know).
+ */
+function restOf(host, row) {
+  if ( row.pending || row.rolling ) return "waiting";
+  if ( (row.outcome === "miss") || (row.outcome === "fumble") ) return "nothing";
+  if ( (row.result === "success" || row.resisted) && !givesOnSuccess(host) ) return "nothing";
+  return null;
+}
+
+/**
+ * A card's list as its template draws it: a full row per target this user may see into, or act on
+ * (an AC to update on its attack too), unless dnd5e hides from it whether the attack hit (its
+ * amount and effects follow from that); a pill for each other target; how many; and whether this
+ * user may change its targets. Every target with what a pill tells of it, rows too: folded, the
+ * list is pills. Null without one.
+ */
 export function targetList(host, rows = targetRows(host)) {
   if ( !rows ) return null;
-  return { rows, canEdit: !!targetsOwner(host)?.canUserModify(game.user, "update") };
+  // Its tier (access.mjs): a row for who observes it, a pill for anyone else.
+  const all = rows.map(row => ({ ...row, access: tierOf(actorOf(row.key)) }));
+  const full = row => isRow(row.access, row);
+  return {
+    rows: all.filter(full).map(row => ({ ...row, glance: glanceOf(row) })),
+    pills: all.filter(row => !full(row)).map(row => ({ ...row, glance: glanceOf(row), rest: restOf(host, row) })),
+    count: all.length,
+    canEdit: editsTargets(targetsOwner(host))
+  };
 }
 
 /**
@@ -158,22 +244,113 @@ export function withTargetList(Base) {
 /*  Targets                                     */
 /* -------------------------------------------- */
 
-/** Add tokens to the targets a card's owner has, skipping those it has. */
-export async function addTargets(owner, tokens) {
+/** The targets removed by hand from a card's owner, by key: kept out of its save list and of joining (saves.mjs). */
+export function removedFrom(owner) {
+  return new Set(owner?.getFlag(MODULE_ID, "removed") ?? []);
+}
+
+/**
+ * Add tokens to the targets a card's owner has, skipping those it has. By hand, a token removed
+ * before comes back; joining (`joining`, saves.mjs) skips it.
+ */
+export async function addTargets(owner, tokens, { joining = false } = {}) {
   const { TargetsField } = dnd5e.dataModels.chatMessage.fields;
   const known = new Set(owner.system.targets.map(t => t.token));
-  const added = TargetsField.getDescriptors(tokens).filter(t => !known.has(t.token));
-  if ( added.length ) await owner.update({ "system.targets": [...owner.system.targets, ...added] });
+  const removed = removedFrom(owner);
+  const added = TargetsField.getDescriptors(tokens).filter(t => !known.has(t.token) && !(joining && removed.has(t.token)));
+  if ( !added.length ) return;
+  added.forEach(t => removed.delete(t.token));
+  await owner.update({ "system.targets": [...owner.system.targets, ...added], [`flags.${MODULE_ID}.removed`]: [...removed] });
 }
 
-/** Remove a target, by its row's key, from those a card's owner has. */
+/**
+ * Remove a target, by its row's key, from those a card's owner has; remembered, so a save it made
+ * doesn't list it again. In turn with other changes of its targets (saves joining, saves.mjs).
+ */
 function removeTarget(owner, key) {
-  return owner.update({ "system.targets": owner.system.targets.filter(t => targetKey(t) !== key) });
+  return inTurn(owner.id, () => owner.update({
+    "system.targets": owner.system.targets.filter(t => targetKey(t) !== key),
+    [`flags.${MODULE_ID}.removed`]: [...removedFrom(owner).add(key)]
+  }));
 }
 
-/** The tokens a caption button adds: the user's targets, or the tokens they control. */
-function tokensFor(source) {
-  return (source === "targeted") ? Array.from(game.user.targets) : (canvas.tokens?.controlled ?? []);
+/**
+ * What this user's tokens do on a card: the tokens it targets, else those it selects, else its
+ * character's token (the first of these with anything to do), split by what happens to them.
+ * - `rolls`, on a save card: those it rolls for (rollsFor) still to save, listed or not (a token
+ *   not listed joins the list with its save): the Save button's.
+ * - `tokens`: those added without a roll, not listed yet (the card's own token may be: a heal on
+ *   oneself): the Add button's, only for who may change the card's targets (its author, the GM),
+ *   so it never waits for anyone else. Others act on their own tokens by rolling their saves.
+ * Listed: a save card's targets and savers (but those removed by hand); another card's rows and
+ * pills as drawn. With neither, why: the first tier with tokens already listed, else nothing
+ * targeted or selected.
+ * @param {ChatMessage5e} host       The card.
+ * @param {HTMLElement|null} [list]  Its list as drawn (another card than a save card).
+ * @returns {{ rolls: Token5e[], tokens: Token5e[], reason?: string, names?: string[] }}  The reason, a STEADY_ROLLS.Targets key.
+ */
+export function pick(host, list = null) {
+  const save = isSaveCard(host);
+  const none = reason => ({ rolls: [], tokens: [], reason });
+  if ( !save && !list ) return none("AddNone");
+  const rolled = save ? rolledOn(host) : new Set();
+  const targets = save ? host.system.targets.map(targetKey) : [];
+  const removed = save ? removedFrom(host) : new Set();
+  const listed = save ? new Set([...targets, ...[...rolled].filter(key => !removed.has(key))])
+    : new Set(Array.from(list.querySelectorAll("[data-key]"), row => row.dataset.key));
+  const waiting = new Set(targets.filter(key => !rolled.has(key)));
+  const has = (keys, token) => keys.has(token.document.uuid) || keys.has(token.actor.uuid);
+  const adds = canAdd(host);
+  const tiers = [Array.from(game.user.targets), canvas.tokens?.controlled ?? [], game.user.character?.getActiveTokens().slice(0, 1) ?? []];
+  let why = null;
+  for ( const tier of tiers ) {
+    const actors = tier.filter(token => token?.actor);
+    const rolls = save ? actors.filter(token => rollsFor(token) && (has(waiting, token) || !has(listed, token))) : [];
+    const tokens = adds ? actors.filter(token => !has(listed, token) && !rolls.includes(token)) : [];
+    if ( rolls.length || tokens.length ) return { rolls, tokens };
+    const known = actors.filter(token => has(listed, token));
+    if ( !why && known.length ) why = { reason: "AddListed", names: known.map(token => token.name) };
+  }
+  return { ...none("AddNone"), ...why };
+}
+
+/** Whether this user may add to a card's targets: who may change them (access.mjs editsTargets). */
+function canAdd(host) {
+  return editsTargets(targetsOwner(host));
+}
+
+/**
+ * The Add button, for who may change the card's targets: always there (folded too), it names whom
+ * it adds, or, disabled, why it adds no one (nothing targeted or selected, those already listed),
+ * so a selection that adds nothing doesn't pass for a button that does nothing. Not while the
+ * Save button rolls for the selection, adding no one else: that says it all (saves.mjs).
+ */
+function showNewcomers(button, list, host) {
+  const { rolls, tokens, reason, names = [] } = pick(host, list);
+  const all = tokens.map(token => token.name);
+  const why = names => format(`STEADY_ROLLS.Targets.${reason}`, { names });
+  button.querySelector(".steady-rolls-for").textContent = all.length ? fewNames(all) : why(fewNames(names));
+  button.disabled = !all.length;
+  button.ariaLabel = `${localize("STEADY_ROLLS.Targets.Add")}: ${all.length ? all.join(", ") : why(names.join(", "))}`;
+  button.closest(".steady-rolls-adds").hidden = !canAdd(host) || (!all.length && !!rolls.length);
+}
+
+/** controlToken and targetToken: the Add buttons follow what this user targets and selects. */
+export function refreshNewcomers() {
+  for ( const button of document.querySelectorAll(".message .steady-rolls-adds button") ) {
+    const message = button.closest(".message[data-message-id]");
+    const host = game.messages.get(message?.dataset.messageId);
+    if ( host ) showNewcomers(button, message.querySelector(".steady-rolls-targets"), host);
+  }
+}
+
+/** The Add button (on a save card too: its Save button rolls, saves.mjs): whom it names (pick) join the card's targets. */
+async function addNewcomers(card, button) {
+  const { tokens } = pick(card.host, card.html.querySelector(".steady-rolls-targets"));
+  if ( !tokens.length ) return;
+  button.disabled = true;
+  await attempt("add the targets", () => inTurn(card.owner.id, () => addTargets(card.owner, tokens)));
+  if ( button.isConnected ) showNewcomers(button, card.html.querySelector(".steady-rolls-targets"), card.host);
 }
 
 /**
@@ -182,10 +359,10 @@ function tokensFor(source) {
  */
 export function onTargetsChanged(message, changes) {
   if ( !foundry.utils.hasProperty(changes, "system.targets") ) return;
-  const usage = isUsage(message) ? message : message.system?.origin;
+  const usage = usageOf(message);
   if ( !isUsage(usage) ) return;
   for ( const roll of usage.getAssociatedRolls() ) {
-    if ( isOwnCard(roll) && (targetsOwner(roll)?.id === message.id) ) ui.chat?.updateMessage(roll);
+    if ( isOwnCard(roll) && (targetsOwner(roll)?.id === message.id) ) redraw(roll, "its targets changed");
   }
 }
 
@@ -200,112 +377,8 @@ export function onPreCreateSelfTarget(message) {
 }
 
 /* -------------------------------------------- */
-/*  Amounts                                     */
+/*  Rows                                        */
 /* -------------------------------------------- */
-
-/** dnd5e's tray of each damage message, as its calculator (it keeps each target's options), with the rolls it read. */
-const engines = new WeakMap();
-
-/** The calculator of a damage message, with its damage as the tray reads it: read again when its rolls change. */
-function engineFor(damage) {
-  let entry = engines.get(damage);
-  if ( !entry ) {
-    entry = { engine: document.createElement("damage-application"), rolls: null };
-    entry.engine.chatMessage = damage;
-    engines.set(damage, entry);
-  }
-  // Foundry makes a message's rolls anew whenever it changes.
-  if ( entry.rolls !== damage.rolls ) {
-    entry.rolls = damage.rolls;
-    const rolls = damage.rolls.filter(roll => roll instanceof CONFIG.Dice.DamageRoll);
-    entry.engine.damages = dnd5e.dice.aggregateDamageRolls(rolls, { respectProperties: true }).map(roll => ({
-      properties: new Set(roll.options.properties ?? []), type: roll.options.type, value: Math.max(0, roll.total)
-    }));
-  }
-  return entry.engine;
-}
-
-/** Amounts left out or put back by hand, by damage and target: false, left out; true, given even on a miss. */
-const amountChoices = new Map();
-
-/** The recorded choices last read back, by damage and target: read again only when the record changes. */
-const restored = new Map();
-
-/**
- * What was set by hand for a target, as the record keeps it (applied.mjs `choices`): its
- * multiplier, the defences ignored or downgraded, its amount put back on a miss.
- */
-function choicesOf(damage, key) {
-  const { multiplier, ignore = {}, downgrade } = engineFor(damage).getTargetOptions(key);
-  const list = types => ((types instanceof Set) ? Array.from(types) : types);
-  return {
-    multiplier, given: amountChoices.get(`${damage.id} ${key}`),
-    ignore: Object.fromEntries(Object.entries(ignore).map(([change, types]) => [change, list(types)])),
-    downgrade: list(downgrade)
-  };
-}
-
-/**
- * The choices of a target's last application, set again: what it took reads as given, not as
- * changed, after a reload or on another client. Read from the record: kept only if well formed.
- */
-function restoreChoices(damage, key, entries) {
-  const choices = entries.findLast(e => e.choices)?.choices;
-  const id = `${damage.id} ${key}`;
-  if ( !choices || (restored.get(id) === choices) ) return;
-  restored.set(id, choices);
-  const own = engineFor(damage).getTargetOptions(key);
-  if ( Number.isFinite(choices.multiplier) ) own.multiplier = choices.multiplier;
-  for ( const [change, types] of Object.entries(choices.ignore ?? {}) ) {
-    (own.ignore ??= {})[change] = Array.isArray(types) ? new Set(types) : (types === true);
-  }
-  if ( Array.isArray(choices.downgrade) ) own.downgrade = new Set(choices.downgrade);
-  if ( typeof choices.given === "boolean" ) amountChoices.set(id, choices.given);
-}
-
-/** The actor a row stands for: its token's, or the actor itself. */
-function actorOf(key) {
-  const document = fromUuidSync(key, { strict: false });
-  return document?.actor ?? ((document?.documentName === "Actor") ? document : null);
-}
-
-/**
- * What a target takes from a damage message, and what it took already.
- * @param {ChatMessage5e} damage
- * @param {string} key                  The row's key: a token's uuid, or an actor's.
- * @param {object} [options]
- * @param {boolean} [options.missed]    The attack missed it: nothing, unless put back by hand.
- * @returns {{ actor: Actor5e, options: object, calc: object|null, base: object|null, applied: object|null, set: boolean, included: boolean }|null}
- *   `calc`: dnd5e's ({ total, temp, tempMax, active }); `base`: what it would take without a miss
- *   or a multiplier set by hand, shown struck through when it takes nothing; `applied`: what was recorded ({ amount,
- *   value, temp }: the amount, and how hit points and temporary ones changed), null if nothing;
- *   `set`: whether its multiplier was set by hand; `included`: not left out by hand. Null without
- *   an actor this user owns.
- */
-export function takes(damage, key, { missed = false } = {}) {
-  const actor = actorOf(key);
-  if ( !actor?.isOwner ) return null;
-  const entries = appliedOn(damage).filter(e => keysOf(key).includes(e.target));
-  restoreChoices(damage, key, entries);
-  const engine = engineFor(damage);
-  const choice = amountChoices.get(`${damage.id} ${key}`);
-  const set = engine.getTargetOptions(key).multiplier !== undefined;
-  const options = engine.getMergedOptions(key);
-  if ( missed && !set && (choice !== true) ) options.multiplier = 0;
-  // Another module can cancel the calculation (dnd5e.preCalculateDamage).
-  const calculate = opts => { try { return engine.calculateDamage(actor, opts); } catch { return null; } };
-  const calc = calculate(options);
-  const base = ((options.multiplier === 0) && !matters(calc)) ? calculate({ ...options, multiplier: 1 }) : calc;
-  const sum = of => entries.reduce((total, e) => total + (of(e) ?? 0), 0);
-  const applied = entries.length
-    ? { amount: sum(e => e.amount), value: sum(e => e.hp?.value), temp: sum(e => e.hp?.temp) } : null;
-  return { actor, options, calc, base, applied, set, included: choice !== false };
-}
-
-/** Whether an amount changes anything: damage, healing or temporary hit points. */
-function matters(calc) {
-  return !!calc && !!(calc.total || calc.temp || calc.tempMax);
-}
 
 /** A save card's targets still to know: an hourglass before the save, a rolling die while it rolls. */
 function waitingOn(card) {
@@ -315,202 +388,15 @@ function waitingOn(card) {
   return key => (!rolled.has(key) ? PENDING : (rolling.has(key) ? ROLLING : null));
 }
 
-/**
- * The defences that could change an amount, as dnd5e's tray lists them (its potential sources):
- * dnd5e's names ("Fire Resistance") and modes, whether each changes it now (`active`), and whether
- * the card itself sets it (`locked`: a feature of the attacker that ignores or downgrades it), so it
- * can't be switched by hand.
+/*
+ * A card's list remembers, in the card's memory (common.mjs memoOf), across redraws:
+ * - `opened`: the key of the row whose drawer is open;
+ * - `folded`: folded (true) or opened (false) by hand, until this user applies again; otherwise folded once
+ *   everything this user may give is given;
+ * - `failures`: the names of the targets its last Apply couldn't apply to;
+ * - `choices`: effects chosen or left out by hand (choicesOn); `applier`: its effects' applier.
+ * A damage message's own: `engine`, its calculator, and `restored`, the choices last read back.
  */
-function reasons(engine, { calc, options }) {
-  const card = engine.chatMessage?.system;
-  const sets = (option, type) => !!card?.hasDamageApplicationOption?.(option, type);
-  return Object.entries(calc.potential ?? calc.active).flatMap(([change, values]) => {
-    const types = (change === "threshold") ? (values ? ["threshold"] : []) : Array.from(values ?? []);
-    return types.map(type => {
-      const active = (change === "threshold") ? !!calc.active.threshold : !!calc.active[change]?.has?.(type);
-      const locked = sets(change, type) || ((change === "resistance") && sets("downgrade", type));
-      return { change, type, active, locked, ...engine.getChangeSourceOptions(type, change, options, active) };
-    });
-  });
-}
-
-/** What a target's hit points become, as dnd5e's applyDamage changes them; once applied, what they were. */
-function hitPoints({ actor, calc, applied }) {
-  const hp = actor.system.attributes?.hp;
-  if ( !hp ) return null;
-  if ( applied ) {
-    return { from: { value: hp.value - applied.value, temp: hp.temp - applied.temp }, to: { value: hp.value, temp: hp.temp } };
-  }
-  const { total: amount, temp, tempMax } = calc;
-  const deltaTemp = (amount > 0) ? Math.min(hp.temp, amount) : 0;
-  const deltaHP = Math.clamp(amount - deltaTemp, -hp.damage + tempMax, hp.value - tempMax);
-  return {
-    from: { value: hp.value, temp: hp.temp },
-    to: { value: hp.value - deltaHP, temp: Math.max(hp.temp - deltaTemp, temp) }
-  };
-}
-
-/* -------------------------------------------- */
-/*  Rendering                                   */
-/* -------------------------------------------- */
-
-/** The row whose drawer is open, by card: its key. Kept across redraws. */
-const opened = new Map();
-
-/** Targets Apply couldn't apply to, by card, from its last Apply. */
-const failures = new Map();
-
-/**
- * What an amount gives (dnd5e's calculation, or a recorded application as { total: amount, temp }):
- * how much, of what (damage; healing, a negative total; temporary hit points granted, with no
- * total), and whether that is a gain.
- */
-function amountOf({ total, temp }) {
-  if ( total < 0 ) return { amount: -total, kind: "healing", gain: true };
-  if ( !total && temp ) return { amount: temp, kind: "temp", gain: true };
-  return { amount: total, kind: "damage", gain: false };
-}
-
-/** An amount as shown: damage plain, healing and temporary hit points with a plus. */
-function amountText(calc) {
-  const { amount, gain } = amountOf(calc);
-  return `${gain ? "+" : ""}${amount}`;
-}
-
-/** What an amount means, for screen readers: "28 damage". */
-function amountLabel(calc) {
-  const { amount, kind } = amountOf(calc);
-  return format(`STEADY_ROLLS.Amount.${kind}`, { amount });
-}
-
-/** A quiet icon button, named by its tooltip. */
-function quiet(icon, label, className) {
-  const button = element("button", `steady-rolls-quiet ${className}`, { type: "button", ariaLabel: label });
-  button.dataset.tooltip = "";
-  button.innerHTML = `<i class="fa-solid ${icon}" inert></i>`;
-  return button;
-}
-
-/** One of dnd5e's icons (an SVG path). */
-function icon(src) {
-  const svg = document.createElement("dnd5e-icon");
-  svg.setAttribute("src", src);
-  svg.inert = true;
-  return svg;
-}
-
-/** "+n" for what doesn't fit, naming it in its tooltip. */
-function more(names) {
-  const span = element("span", "steady-rolls-more", { textContent: `+${names.length}`, ariaLabel: names.join(", "), role: "img" });
-  span.dataset.tooltip = "";
-  return span;
-}
-
-/** A defence's icon, as dnd5e's tray draws it: its type's, or dnd5e's for all types and for a threshold. */
-function defenceIcon(change, type) {
-  if ( type === "ALL" ) return "systems/dnd5e/icons/svg/damage/all.svg";
-  if ( change === "threshold" ) return "systems/dnd5e/icons/svg/damage/threshold.svg";
-  return (CONFIG.DND5E.damageTypes[type] ?? CONFIG.DND5E.healingTypes[type])?.icon ?? null;
-}
-
-/**
- * The defences that change a target's amount, after its name: a chip each, shaped by kind
- * (resistance, immunity, vulnerability; an immunity downgraded is a resistance), named by dnd5e.
- * Those ignored don't show.
- */
-function defenceChips(engine, taken) {
-  const shown = reasons(engine, taken).filter(r => r.active || (r.mode === "downgrade"));
-  const chips = shown.slice(0, SHOWN).map(({ change, type, mode, title }) => {
-    const chip = element("span", `steady-rolls-defence ${(mode === "downgrade") ? "resistance" : change}`, {
-      ariaLabel: title, role: "img"
-    });
-    chip.dataset.tooltip = "";
-    const src = defenceIcon(change, type);
-    if ( src ) chip.append(icon(src));
-    return chip;
-  });
-  if ( shown.length > SHOWN ) chips.push(more(shown.slice(SHOWN).map(r => r.title)));
-  return chips;
-}
-
-/**
- * An amount, as nodes: a gain (healing, temporary hit points) after a plus drawn as an icon, a
- * cross of even arms rather than the condensed font's narrow "+".
- */
-function amountNodes(amount, gain) {
-  const nodes = [String(Math.abs(amount))];
-  if ( gain ) nodes.unshift(element("i", "fa-solid fa-plus steady-rolls-plus", { inert: true }));
-  return nodes;
-}
-
-/**
- * An amount's cell: the number, its right edge the same on every row, after a chip for a
- * multiplier set by hand. Three states, as an effect's: left out (grey, struck through: a miss,
- * ×0, or clicked out; what it would take), to give (the text colour), given (gold), marked if the
- * target would now take another. For who may apply, a click leaves it out or puts it back, or,
- * given, takes it back; nothing to give (0) is not a button. Players read it in words ("14
- * incoming", "14 taken").
- */
-function amountCell(engine, taken, { canApply, included }) {
-  const { calc, base, applied, set } = taken;
-  const words = !game.user.isGM;
-  if ( applied ) {
-    const given = { total: applied.amount, temp: applied.temp };
-    const { amount, gain } = amountOf(given);
-    const label = format(`STEADY_ROLLS.Amount.${gain ? "Healed" : "Taken"}`, { amount: amountText(given) });
-    const span = element(canApply ? "button" : "span", "steady-rolls-amount applied", { ariaLabel: label });
-    if ( words ) span.textContent = label;
-    else span.append(...amountNodes(amount, gain));
-    if ( canApply ) {
-      span.type = "button";
-      span.dataset.tooltip = format("STEADY_ROLLS.Amount.TakeBack", { amount: label });
-    }
-    if ( applied.amount === calc.total ) return [span];
-    const changed = format("STEADY_ROLLS.Apply.Changed", { given: amountText(given), amount: amountText(calc) });
-    return [badge("fa-triangle-exclamation", changed, "steady-rolls-mark steady-rolls-changed"), span];
-  }
-  const nodes = [];
-  if ( set ) nodes.push(element("span", "steady-rolls-set", { textContent: `×${multiplierText(engine, taken.options.multiplier)}` }));
-  const shown = matters(calc) ? calc : (base ?? calc);
-  const off = !included || !matters(calc);
-  const { amount: value, gain } = amountOf(shown);
-  const clickable = canApply && matters(shown);
-  const label = amountLabel(shown);
-  // Nothing to give, even put back (0: immune, or nothing rolled): a value, not a choice.
-  const state = !matters(shown) ? " none" : (off ? " off" : "");
-  const amount = element(clickable ? "button" : "span", `steady-rolls-amount${state}`, {
-    ariaLabel: off ? format("STEADY_ROLLS.Amount.Off", { amount: label }) : label
-  });
-  if ( words ) amount.textContent = off ? "" : format("STEADY_ROLLS.Amount.Incoming", { amount: amountText(calc) });
-  else amount.append(...amountNodes(value, gain));
-  if ( clickable ) {
-    amount.type = "button";
-    amount.dataset.tooltip = format(`STEADY_ROLLS.Amount.${off ? "Give" : "LeaveOut"}`, { amount: label });
-  }
-  return [...nodes, amount];
-}
-
-/** A row's undo, on its avatar: everything the card gave the target, named ("Undo for Goblin: 14 damage, Prone"). */
-function undoButton(name, applied, effects) {
-  const what = applied ? [amountLabel({ total: applied.amount, temp: applied.temp })] : [];
-  what.push(...effects.map(e => e.name));
-  return quiet("fa-clock-rotate-left", format("STEADY_ROLLS.Applied.Undo", { name, what: what.join(", ") }), "steady-rolls-undo");
-}
-
-/** A multiplier as dnd5e's buttons write it ("½"). */
-function multiplierText(engine, value) {
-  return engine.buildMultiplierButtons(value).find(b => b.ariaPressed === "true")?.textContent ?? value;
-}
-
-/** A defence's button state by dnd5e's mode. */
-const PRESSED = { active: "true", downgrade: "mixed" };
-
-/** A section of a row's drawer: its caption, then its content. */
-function section(caption, className, ...nodes) {
-  const part = element("section", `steady-rolls-section ${className}`);
-  part.append(element("p", "steady-rolls-caption", { textContent: localize(caption) }), ...nodes);
-  return part;
-}
 
 /** A row's drawer, under it and as wide: made once, kept across fills. */
 function drawerOf(row) {
@@ -519,72 +405,6 @@ function drawerOf(row) {
   drawer = row.appendChild(element("div", "steady-rolls-drawer"));
   setOpen(drawer, false);
   return drawer;
-}
-
-/**
- * A row's Damage section: dnd5e's multipliers, with Auto for the calculated one (the save, hit or
- * miss), and each of its defences, pressed while applied, with its state in dnd5e's words; for
- * the GM, the hit points it leaves (or left, once applied).
- */
-function damageSection(engine, key, taken) {
-  const nodes = [];
-  if ( !taken.applied ) {
-    const own = engine.getTargetOptions(key);
-    const multipliers = element("div", "damage-multipliers split-button");
-    const auto = element("button", "multiplier-button split-control", {
-      type: "button", value: "", ariaPressed: String(own.multiplier === undefined), textContent: localize("STEADY_ROLLS.Apply.Auto")
-    });
-    const buttons = engine.buildMultiplierButtons(new Set(taken.set ? [own.multiplier] : []));
-    // dnd5e's "-1" turns the amount into healing: a medical cross, named.
-    const heal = buttons.find(b => Number(b.value) === -1);
-    if ( heal ) {
-      const label = localize("DND5E.HEAL.FIELDS.healing.label");
-      heal.replaceChildren(element("i", "fa-solid fa-plus", { inert: true }));
-      Object.assign(heal, { ariaLabel: label });
-      heal.dataset.tooltip = label;
-    }
-    multipliers.append(auto, ...buttons);
-    nodes.push(multipliers);
-    for ( const { change, type, mode, title, locked } of reasons(engine, taken) ) {
-      // Pressed: applied; mixed: an immunity applied as a resistance. Set by the card: not switchable.
-      const source = element("button", "steady-rolls-source", {
-        type: "button", ariaPressed: PRESSED[mode] ?? "false"
-      });
-      // aria-disabled, not disabled: its tooltip still shows (a disabled button gets no pointer events).
-      if ( locked ) source.ariaDisabled = "true";
-      const src = defenceIcon(change, type);
-      if ( src ) source.append(icon(src));
-      // Set by the card (a feature of the attacker): bypassed, not ignored by hand. dnd5e's states may hold "&shy;".
-      const state = locked ? localize("STEADY_ROLLS.Defence.Bypassed") : localize(`DND5E.DamageApplication.State.${mode}`);
-      source.append(element("span", "", { textContent: title }),
-        element("span", "steady-rolls-state", { textContent: state.replaceAll("&shy;", "\u00ad") }));
-      if ( locked ) source.dataset.tooltip = localize("STEADY_ROLLS.Defence.BypassedHint");
-      Object.assign(source.dataset, { change, type });
-      nodes.push(source);
-    }
-  }
-  const hp = game.user.isGM ? hitPoints(taken) : null;
-  if ( hp ) {
-    const temp = (hp.from.temp || hp.to.temp) ? `, ${localize("DND5E.Temp")} ${hp.from.temp} → ${hp.to.temp}` : "";
-    nodes.push(element("p", "steady-rolls-hp", { textContent: `${localize("DND5E.HP")} ${hp.from.value} → ${hp.to.value}${temp}` }));
-  }
-  return nodes.length ? section("DND5E.Damage", "damage", ...nodes) : null;
-}
-
-/** Ignore a defence or not, as dnd5e's tray cycles them: immunity also through "as resistance". */
-function cycle(options, change, type, card) {
-  // As dnd5e's tray (#cycleChangeSource): what the card sets stays; an immunity it downgrades goes
-  // between downgraded (its default) and ignored.
-  const defaultDowngrade = !!card?.hasDamageApplicationOption?.("downgrade", type);
-  if ( ((change === "resistance") && defaultDowngrade) || card?.hasDamageApplicationOption?.(change, type) ) return;
-  const ignore = options.ignore ??= {};
-  if ( change === "threshold" ) return void (ignore.threshold = !ignore.threshold);
-  const ignored = ignore[change] ??= new Set();
-  if ( change !== "immunity" ) return void (ignored.has(type) ? ignored.delete(type) : ignored.add(type));
-  if ( ignored.delete(type) ) {
-    if ( !defaultDowngrade ) (options.downgrade ??= new Set()).add(type);
-  }
-  else if ( !options.downgrade?.delete(type) ) ignored.add(type);
 }
 
 /**
@@ -607,192 +427,175 @@ function moveSave(row) {
 }
 
 /* -------------------------------------------- */
-/*  Effects                                     */
-/* -------------------------------------------- */
-
-/** Effects chosen or left out by hand, by card, target and effect; kept across redraws. */
-const choices = new Map();
-
-/** The key of a choice. */
-function choiceOf(host, key, effect) {
-  return `${host.id} ${key} ${effect.uuid}`;
-}
-
-/** Whether this user may give effects to a target: the GM, or its owner if dnd5e lets players. */
-function mayApplyEffects(actor) {
-  return !!actor?.isOwner && (game.user.isGM || !!dnd5e.settings.allowPlayerEffectsTray);
-}
-
-/**
- * Whether a target gets an effect: as chosen by hand, else by its outcome; null while that isn't
- * known (a save still to roll, or rolling). On a save card, a success gets only an effect that
- * dnd5e applies on a save ("Always Apply").
- */
-function chosenFor(host, key, effect, { known, missed }) {
-  if ( !known ) return null;
-  const choice = choices.get(choiceOf(host, key, effect));
-  if ( choice !== undefined ) return choice;
-  if ( missed ) return false;
-  if ( !isSaveCard(host) || (host.system.outcomes.get(key) !== "success") ) return true;
-  const activity = host.getAssociatedActivity();
-  return !!activity?.effects?.find(e => (e._id === effect.id) || (e.uuid === effect.uuid))?.onSave;
-}
-
-/**
- * The effect a target has from one of a card's, enabled, given by this card: found as dnd5e finds
- * one to enable again (from the same effect), and recorded by dnd5e as given from this card's
- * message. The same effect from another card (an earlier cast) is not this card's: giving it here
- * refreshes it, as dnd5e's tray does (its duration starts again, from this card).
- */
-function appliedEffect(actor, effect, host) {
-  const source = effect.inCompendium ? "compendiumSource" : "duplicateSource";
-  return actor?.effects.find(e => !e.disabled && (e._stats?.[source] === effect.uuid)
-    && (e.system?.origin?.message === host.uuid)) ?? null;
-}
-
-/**
- * An effect's toggle: its image (and name, in the drawer), pressed if it goes to the target; once
- * applied, it removes it. Its tooltip says what a click does ("Leave out Prone"); its name stays its
- * label, the pressed state telling the rest.
- */
-function effectToggle({ effect, on, applied }, named = false) {
-  // To give or left out: a toggle (pressed: to give). Given: an action (remove), not a toggle.
-  const toggle = element("button", `steady-rolls-effect${applied ? " applied" : ""}`, {
-    type: "button", disabled: (on === null) && !applied,
-    ariaLabel: applied ? format("STEADY_ROLLS.Effect.Remove", { effect: effect.name }) : effect.name
-  });
-  if ( !applied ) toggle.ariaPressed = String(!!on);
-  toggle.dataset.uuid = effect.uuid;
-  toggle.append(element("img", "", { src: effect.img, alt: "" }));
-  if ( named ) toggle.append(element("span", "", { textContent: effect.name }));
-  else toggle.dataset.tooltip = applied ? toggle.ariaLabel
-    : format(`STEADY_ROLLS.Effect.${on ? "LeaveOut" : "Give"}`, { effect: effect.name });
-  return toggle;
-}
-
-/** Past two effects: how many the target gets, opening the drawer where they are. */
-function effectCount(states, open) {
-  const names = states.filter(s => s.on || s.applied).map(s => s.effect.name);
-  const chip = element("button", "steady-rolls-effect-count", {
-    type: "button", textContent: String(names.length), ariaExpanded: String(open),
-    ariaLabel: [localize("DND5E.EFFECT.Tab"), ...names].join(", ")
-  });
-  chip.dataset.tooltip = "";
-  chip.dataset.steadyRollsDrawer = "";
-  return chip;
-}
-
-/** dnd5e's effects tray of each card, as its applier. */
-const appliers = new WeakMap();
-
-/** The applier of a card's effects. */
-function applierFor(host) {
-  let applier = appliers.get(host);
-  if ( !applier ) {
-    applier = document.createElement("effect-application");
-    applier.chatMessage = host;
-    appliers.set(host, applier);
-  }
-  return applier;
-}
-
-/* -------------------------------------------- */
 /*  Filling                                     */
 /* -------------------------------------------- */
 
 /**
- * Fill a row: its defences, what its target takes, its effects, its actions and its drawer.
- * @returns {{ waiting: boolean, ready: object|null, done: object|null }}  Whether its save is
- *   still to roll; what Apply gives it, if anything: the damage's options (or null) and the effects
- *   not yet applied; what was applied to it, for Undo all.
+ * Fill a row: its defences, what its target takes, its effects, its actions and its drawer. Its
+ * actions only for who may act on the target (row.dataset.access, targetList): an observer sees
+ * what it takes and what it was given, and its save's dice.
+ * @returns {{ acts: boolean, pending: boolean, owed: boolean, got: boolean, waiting: boolean, ready: object|null, done: object|null }}
+ *   Whether this user acts on it; whether its save is still to roll; whether it is still owed its
+ *   amount, and got something from the card (by anyone: its record, its effects); whether Apply
+ *   waits for its save; what Apply gives it, if anything: the damage's options (or null) and the
+ *   effects not yet applied; what was applied to it, for Undo all.
  */
 function fillRow(card, row, state) {
-  const { damage, host } = card;
-  const { key, outcome } = row.dataset;
-  const missed = (outcome === "miss") || (outcome === "fumble");
+  const { key, outcome, name } = row.dataset;
+  const actor = actorOf(key);
   const wait = state.waits(key);
-  const known = !wait && (outcome !== "unknown");
-  const open = state.open === key;
+  const missed = (outcome === "miss") || (outcome === "fumble");
+  const target = { key, actor, missed, wait, known: !wait && (outcome !== "unknown"), canApply: appliesDamageTo(actor) };
   const [defences, cell, marks, who] = [".steady-rolls-defences", ".steady-rolls-takes", ".steady-rolls-marks",
     ".steady-rolls-who"].map(selector => row.querySelector(selector));
   for ( const node of [defences, cell, marks] ) node.replaceChildren();
   who.querySelector(":scope > button")?.remove();
   const drawer = drawerOf(row);
   drawer.querySelectorAll(":scope > :not(.save)").forEach(node => node.remove());
-  // A save still to know: the row's outcome shows it, the cell stays empty. A miss takes nothing,
-  // unless put back by hand.
-  const taken = (damage && (outcome !== "unknown") && !wait) ? takes(damage, key, { missed }) : null;
-  let options = null;
-  if ( taken?.calc && state.rolling ) cell.innerHTML = ROLLING;
-  else if ( taken?.calc ) {
-    const engine = engineFor(damage);
-    if ( !taken.applied ) defences.append(...defenceChips(engine, taken));
-    cell.append(...amountCell(engine, taken, { canApply: state.canApply, included: taken.included }));
-    const part = state.canApply ? damageSection(engine, key, taken) : null;
-    if ( part ) drawer.append(part);
-    if ( state.canApply && !taken.applied && taken.included && matters(taken.calc) ) options = taken.options;
+  const taken = fillDamage(card, target, { defences, cell, drawer }, state);
+  const states = fillEffects(card, target, { marks, drawer });
+  // What Apply gives it: the damage (for who may apply it, if it changes anything, its dice landed), the effects to give.
+  const options = (target.canApply && !state.rolling && taken?.calc && !taken.applied && matters(taken.calc)) ? taken.options : null;
+  const given = states.filter(s => s.on && !s.applied && !s.readonly).map(s => s.effect);
+  const ready = (target.known && (options || given.length)) ? { key, name, actor, options, effects: given } : null;
+  // What this user gave and may take back: Undo all, the avatar's undo.
+  const applied = target.canApply ? taken?.applied : null;
+  const effectsApplied = states.filter(s => !s.readonly).map(s => s.applied).filter(Boolean);
+  const done = (applied || effectsApplied.length) ? { key, actor, applied, effects: effectsApplied } : null;
+  fillActions(row, who, drawer, { done, canEdit: state.canEdit, open: state.open === key });
+  // Whatever this user may do: what the card owes the target, given or not (by anyone).
+  const owed = !!taken && matters(taken.calc) && !taken.applied;
+  const got = gaveTo(card, actor);
+  // Its state as a whole (the four states): a no-op (nothing to apply, nothing applied) is never gold.
+  const something = !!taken?.calc || !!states.length;
+  setState(row, got ? "applied" : (!target.known ? "waiting"
+    : ((owed || states.some(s => s.on)) ? "apply" : (something ? "nothing" : null))));
+  // What it shows of its actor (redraw.mjs): a change to it redraws the card only for these.
+  const shows = cardShows(card);
+  if ( taken?.calc ) shows.add("amount");
+  if ( isOpen(drawer) && drawer.querySelector(".steady-rolls-hp") ) shows.add("hp");
+  if ( outcome ) shows.add("ac");
+  declare(row, actor, shows);
+  const acts = row.dataset.access === "act";
+  return { acts, pending: wait === PENDING, owed, got, waiting: acts && (wait === PENDING), ready, done };
+}
+
+/**
+ * A row's damage: what its target takes (takes), once its outcome is known (a save still to know:
+ * its outcome shows it, the cell stays empty; a miss takes 0 under Auto, unless a multiplier is set
+ * by hand); its defences after its name, its amount, and for who may apply, the drawer's Damage section.
+ */
+function fillDamage(card, target, { defences, cell, drawer }, state) {
+  const { damage } = card;
+  const taken = (damage && target.known) ? takes(damage, target.key, { missed: target.missed }) : null;
+  if ( !taken?.calc ) return taken;
+  if ( state.rolling ) {
+    cell.innerHTML = ROLLING;
+    return taken;
   }
-  const actor = actorOf(key);
-  const states = (mayApplyEffects(actor) ? card.effects : []).map(effect => ({
-    effect, on: chosenFor(host, key, effect, { known, missed }), applied: appliedEffect(actor, effect, host)
-  }));
-  // A save still to roll: no effects yet (its row is its Roll button).
-  if ( wait ) { /* Nothing to choose until the outcome is known. */ }
-  else if ( states.length > SHOWN ) {
-    marks.append(effectCount(states, open));
-    drawer.append(section("DND5E.EFFECT.Tab", "effects", ...states.map(s => effectToggle(s, true))));
+  const engine = engineFor(damage);
+  if ( !taken.applied ) defences.append(...defenceChips(engine, taken));
+  cell.append(...amountCell(engine, taken, { canApply: target.canApply }));
+  const part = target.canApply ? damageSection(engine, target.key, taken) : null;
+  if ( part ) drawer.append(part);
+  return taken;
+}
+
+/**
+ * A row's effects, as states ({ effect, on, applied, readonly }): who may give them chooses them;
+ * who may only look sees those the card gave (access.mjs seesEffects). A toggle each, or past two, a
+ * stack, each then chosen in the drawer. None while a save is still to roll (its row is its Roll button).
+ */
+function fillEffects(card, { key, actor, known, missed, wait }, { marks, drawer }) {
+  const { host } = card;
+  const sees = seesEffects(actor);
+  const states = sees ? card.effects.flatMap(effect => {
+    const applied = appliedEffect(actor, effect, host);
+    if ( sees === "choose" ) return [{ effect, on: chosenFor(host, key, effect, { known, missed }), applied }];
+    return applied ? [{ effect, on: true, applied, readonly: true }] : [];
+  }) : [];
+  if ( wait ) return states;
+  if ( states.length > INLINE ) {
+    marks.append(effectStack(states));
+    const pills = element("div", "steady-rolls-sources");
+    pills.append(...states.map(s => effectToggle(s, true)));
+    drawer.append(section("DND5E.EFFECT.Tab", "effects", pills));
   }
   else marks.append(...states.map(s => effectToggle(s)));
-  const applied = state.canApply ? taken?.applied : null;
-  const effectsApplied = states.map(s => s.applied).filter(Boolean);
-  // On its avatar: undo everything this card gave the target, once it gave something (a target
-  // can't be removed then); otherwise remove the target.
-  if ( applied || effectsApplied.length ) who.append(undoButton(row.dataset.name, applied, effectsApplied));
-  else if ( state.canEdit && ("target" in row.dataset) ) {
-    who.append(quiet("fa-xmark", format("STEADY_ROLLS.Targets.Remove", { name: row.dataset.name }), "steady-rolls-remove"));
-  }
-  setOpen(drawer, open && !!drawer.textContent);
-  // Its name opens the drawer, for the keyboard; a click anywhere on the row does too (onClick).
-  const name = row.querySelector(".steady-rolls-name");
+  return states;
+}
+
+/**
+ * A row's actions: on its avatar, undo everything this card gave the target, once it gave something
+ * (a target can't be removed then), else remove it from the list (a target, or a saver joining);
+ * its drawer open or not, its name opening it for the keyboard (a click anywhere on the row does too: onClick).
+ */
+function fillActions(row, who, drawer, { done, canEdit, open }) {
+  const { name } = row.dataset;
+  if ( done ) who.append(undoButton(name, done.applied, done.effects));
+  else if ( canEdit ) who.append(quiet("fa-xmark", format("STEADY_ROLLS.Targets.Remove", { name }), "steady-rolls-remove"));
   const opens = !!drawer.textContent;
-  name?.toggleAttribute("data-steady-rolls-drawer", opens);
-  if ( opens ) Object.assign(name ?? {}, { role: "button", tabIndex: 0 });
-  else ["role", "tabindex", "aria-expanded"].forEach(attribute => name?.removeAttribute(attribute));
+  setOpen(drawer, open && opens);
+  const caption = row.querySelector(".steady-rolls-name");
+  caption?.toggleAttribute("data-steady-rolls-drawer", opens);
+  if ( opens ) Object.assign(caption ?? {}, { role: "button", tabIndex: 0 });
+  else ["role", "tabindex", "aria-expanded"].forEach(attribute => caption?.removeAttribute(attribute));
   for ( const opener of row.querySelectorAll("[data-steady-rolls-drawer]") ) opener.ariaExpanded = String(isOpen(drawer));
-  const given = states.filter(s => s.on && !s.applied).map(s => s.effect);
-  const ready = (known && (options || given.length)) ? { key, name: row.dataset.name, actor, options, effects: given } : null;
-  const done = (applied || effectsApplied.length) ? { key, actor, applied, effects: effectsApplied } : null;
-  return { waiting: wait === PENDING, ready, done };
+}
+
+/** What every row and pill of a card shows of its actor (redraw.mjs): its tier, the card's record, the effects it gave. */
+function cardShows(card) {
+  const shows = new Set(["access"]);
+  if ( card.record ) shows.add(`record:${card.record.id}`);
+  if ( card.effects.length ) shows.add(`given:${card.host.id}`);
+  return shows;
 }
 
 /**
  * Fill a card's rows with what each target takes and gets, and its Apply. Run again after each
  * change of a target's options or effects.
- * @param {{ host: ChatMessage5e, owner: ChatMessage5e|null, damage: ChatMessage5e|null,
- *   effects: ActiveEffect5e[], html: HTMLElement, canEdit: boolean }} card
+ * @param {{ host: ChatMessage5e, owner: ChatMessage5e|null, damage: ChatMessage5e|null, record: ChatMessage5e|null,
+ *   effects: ActiveEffect5e[], html: HTMLElement, canEdit: boolean }} card  `record`: its damage roll
+ *   (damageRollOf), what records are kept by; `damage`: the same, if this user sees its amounts.
  */
 function fill(card) {
   const { damage, effects, html, host } = card;
-  const canApply = game.user.isGM || !!dnd5e.settings.allowPlayerDamageTray;
+  const memo = memoOf(host);
+  const canApply = appliesDamage();
   const state = {
-    canApply, canEdit: card.canEdit, waits: waitingOn(card.owner), rolling: !!damage && isRolling(damage), open: opened.get(host.id)
+    canEdit: card.canEdit, waits: waitingOn(card.owner), rolling: !!damage && isRolling(damage), open: memo.opened
   };
-  const rows = Array.from(html.querySelectorAll(".steady-rolls-target"), row => fillRow(card, row, state));
-  // Nothing to show or do on any row: the list is only who is targeted, on one wrapping line.
-  const cells = ".steady-rolls-defences, .steady-rolls-outcome, .steady-rolls-takes, .steady-rolls-marks";
-  const brief = !card.canEdit && [...html.querySelectorAll(".steady-rolls-target")]
-    .every(row => [...row.querySelectorAll(cells)].every(cell => !cell.children.length));
-  html.querySelector(".steady-rolls-targets")?.classList.toggle("steady-rolls-brief", brief);
+  const list = html.querySelector(".steady-rolls-targets");
+  const rows = Array.from(list.querySelectorAll(".steady-rolls-target"), row => fillRow(card, row, state));
+  markGiven(card, list);
   const ready = rows.map(r => r.ready).filter(Boolean);
   const done = rows.map(r => r.done).filter(Boolean);
   const waiting = rows.filter(r => r.waiting).length;
-  const failed = failures.get(host.id) ?? [];
-  const may = (!!damage && canApply) || (!!effects.length && (game.user.isGM || !!dnd5e.settings.allowPlayerEffectsTray));
+  const failed = memo.failures ?? [];
+  const pends = pendsDamage(host);
+  // Everything this user may give was given (whoever gave it), nothing left for it to give or wait
+  // for: the list folds to pills (who, what each took), with Undo all, until opened again from its
+  // caption. What only others may give (another's monster, for a player) doesn't keep it open.
+  const settled = !pends && rows.some(r => r.got) && !rows.some(r => r.pending) && !ready.length && !failed.length;
+  // A list with rows folds and opens from its caption, a chevron at its end, as a roll's breakdown
+  // from its row; the caption's name is the keyboard's button. Pills alone would open to the same pills.
+  const foldable = !!list.querySelector(".steady-rolls-target");
+  const folded = foldable && (memo.folded ?? settled);
+  // Folding closes its drawer: a pill shows none, and the list opens again closed.
+  if ( folded && memo.opened ) {
+    memo.opened = null;
+    return fill(card);
+  }
+  list.toggleAttribute("data-steady-rolls-folded", folded);
+  foldCaption(list, foldable, folded);
+  // Folded, a summary: nothing in it to act on, or to tab to; a click lands on its target, which opens the list.
+  for ( const part of list.querySelectorAll("[data-key] > :is(.steady-rolls-who, .steady-rolls-name, .steady-rolls-end)") ) part.inert = folded;
+  const may = (!!damage && canApply) || (!!effects.length && givesEffects());
   const apply = html.querySelector(".steady-rolls-apply");
   apply.replaceChildren();
   // While the card's damage is still to roll, Apply is there, disabled (if there is anyone to apply to): its effects go with it.
-  if ( pendsDamage(host) ) {
-    apply.hidden = !canApply || !rows.length;
+  if ( pends ) {
+    apply.hidden = !canApply || !rows.some(r => r.acts);
     apply.append(applyButton(card, []));
     return;
   }
@@ -804,167 +607,112 @@ function fill(card) {
   for ( const name of failed ) apply.append(element("p", "steady-rolls-failed", { textContent: format("STEADY_ROLLS.Apply.Failed", { name }) }));
 }
 
-/** Apply: to whom ("Apply to Goblin", "Apply to 3"), then what ("damage, Prone"); disabled while all still save. */
-function applyButton(card, ready) {
-  const label = (ready.length === 1) ? format("STEADY_ROLLS.Apply.One", { name: ready[0].name })
-    : (ready.length ? format("STEADY_ROLLS.Apply.Many", { count: ready.length }) : localize("DND5E.Apply"));
-  const what = [...new Set([
-    ...(ready.some(r => r.options) ? [localize(`STEADY_ROLLS.Apply.${(card.damage.type === "healing") ? "Healing" : "Damage"}`)] : []),
-    ...ready.flatMap(r => r.effects.map(e => e.name))
-  ])];
-  const button = element("button", "", { type: "button", disabled: !ready.length });
-  button.innerHTML = '<i class="fa-light fa-reply-all fa-flip-horizontal" inert></i><span></span>';
-  button.lastChild.textContent = label;
-  if ( what.length ) button.append(element("span", "steady-rolls-what", { textContent: ` · ${what.join(", ")}` }));
-  button.addEventListener("click", () => applyTo(card, ready, button));
-  return button;
-}
-
-/** Once everything is applied: to how many, and Undo all. */
-function appliedLine(card, done) {
-  const line = element("div", "steady-rolls-applied");
-  const undo = element("button", "steady-rolls-quiet", { type: "button", textContent: localize("STEADY_ROLLS.Apply.UndoAll") });
-  undo.addEventListener("click", () => undoAll(card, done, undo));
-  line.append(element("span", "", { textContent: format("STEADY_ROLLS.Apply.Done", { count: done.length }) }), undo);
-  return line;
-}
-
 /**
- * Apply to each ready target its damage, as dnd5e's tray does, with what was set by hand for the
- * record (applied.mjs), then its effects, as dnd5e's effects tray does; a target that fails is
- * named, the others still get theirs. The card is filled again once the record is written: as
- * given, or still to give if nothing was (another module cancelled it, the record failed).
+ * A pill (a target this user can't see into) gold once the card gave it something, as an amount
+ * given is: that it was given is no secret (its token shows it), how much is (its defences would
+ * show), so the pill says only "given". Read from the target: its damage record, the card's effects.
  */
-async function applyTo(card, ready, button) {
-  button.disabled = true; // Not twice.
-  const { damage, host } = card;
-  const damages = damage ? engineFor(damage).damages : [];
-  const failed = [];
-  for ( const { key, name, actor, options, effects } of ready ) {
-    try {
-      if ( options ) await actor.applyDamage(damages, { ...options, isDelta: true, origin: damage, [MODULE_ID]: choicesOf(damage, key) });
-      for ( const effect of effects ) await applierFor(host)._applyEffectToActor(effect, actor);
-    } catch(err) {
-      console.error(`${MODULE_ID} | Could not apply to ${name}`, err);
-      failed.push(name);
-    }
+function markGiven(card, list) {
+  for ( const pill of list.querySelectorAll(".steady-rolls-pill") ) {
+    const actor = actorOf(pill.dataset.key);
+    const given = gaveTo(card, actor);
+    // Gold alone says it (no check: by an outcome's cross it read as a success); screen readers are told.
+    setState(pill, given ? "applied" : (pill.dataset.steadyRollsRest || null));
+    // What it shows of its actor (redraw.mjs): its tier, and whether the card gave it something.
+    declare(pill, actor, cardShows(card));
+    pill.ariaDescription = given ? localize("STEADY_ROLLS.Target.Given") : null;
   }
-  failures.set(host.id, failed);
-  await flush().catch(err => console.error(`${MODULE_ID} | Could not record the damage`, err));
-  fill(card);
 }
 
-/** Undo everything a card gave a target: its damage, then its effects. The card is redrawn or filled again. */
-async function undoRow(card, key) {
-  try { await undoFor(card, key); }
-  catch(err) { console.error(`${MODULE_ID} | Could not undo`, err); }
-  fill(card);
-}
-
-/** Undo all: everything the card gave each target, one target after the other; one that fails doesn't stop the others. */
-async function undoAll(card, done, button) {
-  button.disabled = true;
-  for ( const { key } of done ) {
-    try { await undoFor(card, key); }
-    catch(err) { console.error(`${MODULE_ID} | Could not undo`, err); }
-  }
-  fill(card);
-}
-
-/**
- * Take back what a card gave a target: its effects, in one deletion, then its damage. The actor is
- * found again for each step: a token's actor is rebuilt when it changes, and the old one's
- * effects no longer exist.
- */
-async function undoFor(card, key) {
-  const actor = actorOf(key);
-  const ids = card.effects.map(e => appliedEffect(actor, e, card.host)?.id).filter(Boolean);
-  if ( ids.length ) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
-  if ( card.damage && appliedOn(card.damage).some(e => keysOf(key).includes(e.target)) ) await undoDamage(card.damage, actorOf(key));
-}
-
-/**
- * An amount clicked: given, take the damage back (its effects stay; the avatar's undo takes all);
- * otherwise leave it out, or put it back: a multiplier of 0 set by hand goes, a miss is given.
- */
-async function onAmount(card, key, button) {
-  if ( button.matches(".applied") ) {
-    button.disabled = true;
-    try { await undoDamage(card.damage, actorOf(key)); }
-    catch(err) { console.error(`${MODULE_ID} | Could not undo the damage`, err); }
+/** A list's caption as its fold toggle: its name a button (for the keyboard), a chevron at its end, turned while open. */
+function foldCaption(list, foldable, folded) {
+  const caption = list.querySelector(":scope > .steady-rolls-caption");
+  const name = caption?.querySelector(":scope > span");
+  if ( !name ) return;
+  const chevron = caption.querySelector(":scope > .steady-rolls-chevron");
+  caption.toggleAttribute("data-steady-rolls-fold", foldable);
+  if ( !foldable ) {
+    chevron?.remove();
+    ["role", "tabindex", "aria-expanded"].forEach(attribute => name.removeAttribute(attribute));
     return;
   }
-  const id = `${card.damage.id} ${key}`;
-  if ( button.matches(".off") ) {
-    const own = engineFor(card.damage).getTargetOptions(key);
-    if ( own.multiplier === 0 ) delete own.multiplier;
-    amountChoices.set(id, true);
-  }
-  else amountChoices.set(id, false);
+  if ( !chevron ) caption.append(element("i", "fa-solid fa-chevron-down steady-rolls-chevron", { inert: true }));
+  Object.assign(name, { role: "button", tabIndex: 0, ariaExpanded: String(!folded) });
+}
+
+/** A row's drawer opened or closed (its name, its save's total, a click on the row). */
+function onDrawer(card, key) {
+  const memo = memoOf(card.host);
+  memo.opened = (memo.opened === key) ? null : key;
   fill(card);
 }
 
-/** An effect's toggle clicked: remove the effect once applied, otherwise choose it or leave it out. */
-async function onEffect(card, key, toggle) {
-  const effect = card.effects.find(e => e.uuid === toggle.dataset.uuid);
-  if ( !effect ) return;
-  const applied = appliedEffect(actorOf(key), effect, card.host);
-  if ( applied ) {
-    toggle.disabled = true;
-    try { await applied.delete(); }
-    catch(err) { console.error(`${MODULE_ID} | Could not remove the effect`, err); }
-  }
-  else choices.set(choiceOf(card.host, key, effect), toggle.ariaPressed !== "true");
-  fill(card);
+/** A row's action that changes a document: disabled until the change redraws the card; enabled again if it failed (no redraw comes). */
+function once(what, task) {
+  return async (card, key, button) => {
+    button.disabled = true;
+    const done = await attempt(what, async () => {
+      await task(card, key);
+      return true;
+    });
+    if ( !done ) button.disabled = false;
+  };
 }
-
-/** The buttons of a row the list handles; others (a save's Roll) are dnd5e's. */
-const ROW_BUTTONS = "[data-steady-rolls-drawer], .steady-rolls-effect, .steady-rolls-amount, .steady-rolls-undo, .steady-rolls-remove, .steady-rolls-ac-refresh, "
-  + ".steady-rolls-drawer .multiplier-button, .steady-rolls-source";
 
 /**
- * A click in the list: add targets from the caption; in a row, open or close its drawer, change
- * an amount's options, undo an amount applied, remove the target, or an effect's toggle.
+ * The controls of a row the list handles, each with its handler (card, key, button); others (a
+ * save's Roll) are dnd5e's. The first that matches the control clicked handles it.
+ */
+const ROW_ACTIONS = [
+  ["[data-steady-rolls-drawer]", onDrawer],
+  [".steady-rolls-effect", onEffect],
+  [".steady-rolls-effect-stack", onStack],
+  [".steady-rolls-amount", onAmount],
+  [".steady-rolls-drawer .multiplier-button", onMultiplier],
+  [".steady-rolls-undo", (card, key, button) => undoAll(card, [key], button)],
+  [".steady-rolls-ac-refresh", once("update the armor class", (card, key) => updateAC(card.owner, key))],
+  [".steady-rolls-remove", once("remove the target", (card, key) => removeTarget(card.owner, key))]
+];
+
+/**
+ * A click in the list: fold or open it from its caption; in a row (or a pill),
+ * open or close its drawer, change an amount's options, undo an amount applied, remove the
+ * target, or an effect's toggle. A folded list opens again on a click on any of its rows.
  */
 async function onClick(event, card) {
-  // A click on a row, outside its controls and its drawer: as on its name, which opens the drawer.
+  const memo = memoOf(card.host);
+  const list = event.currentTarget;
+  // A save's total offering Legendary Resistance is that control's (modes.mjs showResist), not the drawer's.
+  if ( event.target.closest(".steady-rolls-resistible") ) return;
+  const control = event.target.closest("button, a");
+  if ( !control && event.target.closest(".steady-rolls-caption[data-steady-rolls-fold]") ) {
+    event.stopPropagation();
+    memo.folded = !list.hasAttribute("data-steady-rolls-folded");
+    return morph(list, () => fill(card));
+  }
+  // Folded: a click on a target opens the list, and a row's drawer with it.
+  const pill = list.hasAttribute("data-steady-rolls-folded") && !control && event.target.closest("[data-key]");
+  if ( pill ) {
+    event.stopPropagation();
+    memo.folded = false;
+    if ( pill.matches(".steady-rolls-target") ) memo.opened = pill.dataset.key;
+    return morph(list, () => fill(card));
+  }
+  // A click on a row, outside its controls and its drawer: on a save still to roll, its Roll (dnd5e's
+  // action, as the row is drawn over by it); otherwise as on its name, which opens the drawer.
   const row = event.target.closest(".steady-rolls-target");
   const bare = row && !event.target.closest("button, [data-steady-rolls-drawer], .steady-rolls-drawer, a");
-  const button = bare ? row.querySelector(".steady-rolls-name[data-steady-rolls-drawer]") : event.target.closest("button, [data-steady-rolls-drawer]");
-  const source = button?.dataset.steadyRollsTargets;
-  if ( source ) {
+  const roll = bare && row.querySelector(".steady-rolls-save:not([aria-busy])");
+  if ( roll ) {
     event.stopPropagation();
-    button.disabled = true;
-    return addTargets(card.owner, tokensFor(source))
-      .catch(err => console.error(`${MODULE_ID} | Could not add the targets`, err))
-      .finally(() => (button.disabled = false));
+    return roll.click();
   }
-  const key = button?.closest(".steady-rolls-target")?.dataset.key;
-  if ( !key || !button.matches(ROW_BUTTONS) ) return;
+  const button = bare ? row.querySelector(".steady-rolls-name[data-steady-rolls-drawer]") : event.target.closest("button, [data-steady-rolls-drawer]");
+  const key = button?.closest("[data-key]")?.dataset.key;
+  const [, action] = (key && ROW_ACTIONS.find(([selector]) => button.matches(selector))) || [];
+  if ( !action ) return;
   event.stopPropagation();
-  const { damage, host } = card;
-  if ( button.matches("[data-steady-rolls-drawer]") ) opened.set(host.id, (opened.get(host.id) === key) ? null : key);
-  else if ( button.matches(".steady-rolls-effect") ) return onEffect(card, key, button);
-  else if ( button.matches(".steady-rolls-amount") ) return onAmount(card, key, button);
-  else if ( button.matches(".steady-rolls-undo") ) {
-    button.disabled = true;
-    return undoRow(card, key);
-  }
-  else if ( button.matches(".steady-rolls-ac-refresh") ) {
-    button.disabled = true;
-    return updateAC(card.owner, key).catch(err => console.error(`${MODULE_ID} | Could not update the armor class`, err));
-  }
-  else if ( button.matches(".steady-rolls-remove") ) {
-    button.disabled = true;
-    return removeTarget(card.owner, key).catch(err => console.error(`${MODULE_ID} | Could not remove the target`, err));
-  }
-  else if ( button.matches(".multiplier-button") ) {
-    const own = engineFor(damage).getTargetOptions(key);
-    if ( button.value === "" ) delete own.multiplier;
-    else own.multiplier = Number(button.value);
-  }
-  else cycle(engineFor(damage).getTargetOptions(key), button.dataset.change, button.dataset.type, damage.system);
-  fill(card);
+  return action(card, key, button);
 }
 
 /**
@@ -974,7 +722,7 @@ async function onClick(event, card) {
  */
 function markAttack(html, list) {
   const roll = html.querySelector('.steady-rolls-roll[data-steady-rolls-d20="attack"]');
-  const outcomes = [...list.querySelectorAll(".steady-rolls-target")].map(row => row.dataset.outcome);
+  const outcomes = [...list.querySelectorAll("[data-key]")].map(row => row.dataset.outcome);
   if ( !roll || !outcomes.length ) return;
   const all = kinds => outcomes.every(outcome => kinds.includes(outcome));
   const outcome = all(["hit", "crit"]) ? "hit" : all(["miss", "fumble"]) ? "miss" : null;
@@ -990,7 +738,7 @@ function markAttack(html, list) {
 export function showAmounts(host, html) {
   const list = html.querySelector(".steady-rolls-targets");
   if ( !list ) return;
-  for ( const row of list.querySelectorAll(".steady-rolls-target") ) {
+  for ( const row of list.querySelectorAll("[data-key]") ) {
     const isToken = fromUuidSync(row.dataset.key, { strict: false })?.documentName === "Token";
     row.dataset[isToken ? "tokenUuid" : "actorUuid"] = row.dataset.key;
     row.addEventListener("pointerover", event => host._onTargetHoverIn?.(event));
@@ -999,55 +747,33 @@ export function showAmounts(host, html) {
   }
   markAttack(html, list);
   const owner = targetsOwner(host);
-  const damage = damageOf(host);
-  const card = {
-    host, owner, html, damage: damage?.isContentVisible ? damage : null, effects: [],
-    canEdit: !!owner?.canUserModify(game.user, "update")
-  };
+  const record = damageRollOf(host);
+  const card = { host, owner, html, damage: visibleDamage(record), record, effects: [], canEdit: editsTargets(owner) };
+  // Its parts (amounts.mjs, effects.mjs, apply.mjs) fill it again after a change, without importing the list.
+  card.fill = () => fill(card);
   // Captured: dnd5e's listener on each roll button stops the click, and would only expand the roll.
   list.addEventListener("click", event => onClick(event, card), { capture: true });
-  // A row's name opens its drawer from the keyboard, as a button.
+  // A row's name opens its drawer, and the caption's name folds the list, from the keyboard, as buttons.
   list.addEventListener("keydown", event => {
-    if ( !["Enter", " "].includes(event.key) || !event.target.matches?.(".steady-rolls-name[role=button]") ) return;
+    if ( !["Enter", " "].includes(event.key) || !event.target.matches?.(":is(.steady-rolls-name, .steady-rolls-caption > span)[role=button]") ) return;
     event.preventDefault();
     event.target.click();
   });
+  // The Add button (on a save card, whom the selection rolls for has the Save button: saves.mjs).
+  const add = html.querySelector(".steady-rolls-adds button");
+  if ( add ) {
+    showNewcomers(add, list, host);
+    add.addEventListener("click", () => addNewcomers(card, add));
+  }
+  // The card's effects, loaded once per card (uuid lookups) and kept in its memory: filled once
+  // with them, not first without them (a fold or a gold that would flicker).
+  const memo = memoOf(host);
+  const source = isUsage(host) ? host.system.effects : null;
+  if ( memo.effects && (memo.effects.source === source) ) card.effects = memo.effects.loaded;
   fill(card);
-  if ( isUsage(host) && host.system.effects?.length ) host.system.getEffects().then(loaded => {
-    card.effects = loaded;
+  if ( source?.length && (memo.effects?.source !== source) ) attempt("load the card's effects", async () => {
+    memo.effects = { source, loaded: await host.system.getEffects() };
+    card.effects = memo.effects.loaded;
     fill(card);
   });
-}
-
-/* -------------------------------------------- */
-/*  Targets changed elsewhere                   */
-/* -------------------------------------------- */
-
-/** Actors changed since the last redraw, by uuid. */
-const changedActors = new Set();
-
-/** Redraw the cards drawn with a row for an actor that changed: each card once. */
-const redrawTargets = foundry.utils.debounce(() => {
-  const hosts = new Set();
-  for ( const row of document.querySelectorAll(".message .steady-rolls-target[data-key]") ) {
-    if ( !changedActors.has(actorOf(row.dataset.key)?.uuid) ) continue;
-    const host = game.messages.get(row.closest(".message[data-message-id]")?.dataset.messageId);
-    if ( host ) hosts.add(host);
-  }
-  changedActors.clear();
-  for ( const host of hosts ) ui.chat?.updateMessage(host);
-}, 100);
-
-/**
- * updateActor, and create/update/delete of an ActiveEffect or Item: an actor changed, or an effect
- * or item somewhere in it. Its rows are drawn again, as all they show follows it: what it takes
- * (its hit points, its defences), the effects it has (given or removed here, from another card, by
- * hand, by their duration), whether its AC changed since its attack (Shield, cover, armor).
- */
-export function onTargetActor(changed) {
-  let actor = changed;
-  while ( actor && (actor.documentName !== "Actor") ) actor = actor.parent;
-  if ( !actor ) return;
-  changedActors.add(actor.uuid);
-  redrawTargets();
 }

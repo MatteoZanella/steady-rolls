@@ -5,95 +5,98 @@ import { Message } from "./helpers/foundry.mjs";
 const MODULE = "steady-rolls";
 const HP = "system.attributes.hp";
 
-/** A damage card whose flags are written like Foundry's: after an await. */
-function damageCard(author = "player") {
-  const card = game.messages.add(new Message({ type: "damage", author }));
-  card.setFlag = async (scope, key, value) => {
-    await Promise.resolve();
-    card.flags[scope] = { ...card.flags[scope], [key]: value };
-  };
-  return card;
-}
-
-/** An actor with hit points, which its updates change. */
-function actor(uuid, { owners = ["player"], value = 30, temp = 0, max = 40 } = {}) {
+/** An actor with hit points and flags, which its updates change as Foundry's do (`_del` deletes a key). */
+function actor({ value = 30, temp = 0, max = 40, flags = {} } = {}) {
   const subject = {
-    uuid, token: null, testUserPermission: user => owners.includes(user.id),
+    flags,
     system: { attributes: { hp: { value, temp, max } }, _source: { attributes: { hp: { tempmax: 0 } } } },
+    getFlag: (scope, key) => foundry.utils.getProperty(subject.flags, `${scope}.${key}`),
     update: vi.fn(async changes => {
-      subject.system.attributes.hp.value = changes[`${HP}.value`];
-      subject.system.attributes.hp.temp = changes[`${HP}.temp`];
+      for ( const [key, change] of Object.entries(changes) ) {
+        if ( key.startsWith("flags.") ) {
+          const path = key.slice("flags.".length).split(".");
+          const last = path.pop();
+          const parent = path.reduce((o, k) => (o[k] ??= {}), subject.flags);
+          if ( change === _del ) delete parent[last];
+          else parent[last] = change;
+        }
+        else if ( key === `${HP}.value` ) subject.system.attributes.hp.value = change;
+        else if ( key === `${HP}.temp` ) subject.system.attributes.hp.temp = change;
+      }
     })
   };
-  actors?.set(uuid, subject);
   return subject;
 }
 
-/** Apply damage as dnd5e does: the pre hook sees the updates, the post hook follows. */
-async function applyDamage(module, subject, amount, updates, origin) {
-  const options = { origin };
-  module.onPreApplyDamage(subject, amount, updates, options);
+/** Apply damage as dnd5e does: the pre hook sees the updates, which are then made. */
+async function applyDamage(module, subject, amount, updates, origin, options = {}) {
+  module.onPreApplyDamage(subject, amount, updates, { origin, ...options });
   await subject.update(updates);
-  return module.onApplyDamage(subject, amount, options);
 }
 
-let actors;
 beforeEach(() => {
-  actors = new Map();
-  globalThis.fromUuidSync = uuid => actors.get(uuid) ?? actor(uuid);
+  globalThis._del = Symbol("delete");
 });
 
-/** Wait for the applications to be written: once no other follows at once. */
-const written = () => new Promise(resolve => setTimeout(resolve, 150));
-
 describe("applied damage", () => {
-  it("is recorded per application, every target of a tray in one change of the card", async () => {
+  it("is recorded on the actor, in the update that applies it, per card and application, with what was set by hand", async () => {
     const applied = await import("../scripts/applied.mjs");
-    const card = damageCard();
-    const setFlag = vi.spyOn(card, "setFlag");
-    await applyDamage(applied, actor("Actor.goblin"), 7, { [`${HP}.value`]: 23, [`${HP}.temp`]: 0 }, card);
-    await applyDamage(applied, actor("Actor.orc"), 5, { [`${HP}.value`]: 25, [`${HP}.temp`]: 0 }, card);
-    await written();
-    expect(setFlag).toHaveBeenCalledTimes(1);
-    expect(card.getFlag(MODULE, "applied").map(e => [e.target, e.amount])).toEqual([["Actor.goblin", 7], ["Actor.orc", 5]]);
+    const card = game.messages.add(new Message({ type: "damage", author: "the GM" }));
+    const goblin = actor();
+    await applyDamage(applied, goblin, 7, { [`${HP}.value`]: 23, [`${HP}.temp`]: 0 }, card, { [MODULE]: { multiplier: 1 } });
+    await applyDamage(applied, goblin, 5, { [`${HP}.value`]: 18, [`${HP}.temp`]: 0 }, card);
+    expect(goblin.update).toHaveBeenCalledTimes(2); // No other write: no GM needed.
+    expect(applied.appliedTo(card, goblin)).toEqual([
+      { amount: 7, hp: { value: -7, temp: 0, tempmax: 0 }, choices: { multiplier: 1 } },
+      { amount: 5, hp: { value: -5, temp: 0, tempmax: 0 } }
+    ]);
+    expect(applied.appliedTo(game.messages.add(new Message({ type: "damage" })), goblin)).toEqual([]);
   });
 
   it("records temporary hit points granted, which have no amount, so they can be undone", async () => {
     const applied = await import("../scripts/applied.mjs");
-    const card = damageCard();
-    const cleric = actor("Actor.cleric");
+    const card = game.messages.add(new Message({ type: "healing" }));
+    const cleric = actor();
     await applyDamage(applied, cleric, 0, { [`${HP}.value`]: 30, [`${HP}.temp`]: 8 }, card);
-    await written();
-    expect(card.getFlag(MODULE, "applied")).toEqual([{ target: "Actor.cleric", amount: 0, hp: { value: 0, temp: 8, tempmax: 0 } }]);
+    expect(applied.appliedTo(card, cleric)).toEqual([{ amount: 0, hp: { value: 0, temp: 8, tempmax: 0 } }]);
     await applied.undoDamage(card, cleric);
     expect(cleric.system.attributes.hp.temp).toBe(0);
   });
 
-  it("is undone by taking back its changes, keeping what happened since", async () => {
+  it("is undone by taking back its changes, keeping what happened since, and drops its record in the same update", async () => {
     const applied = await import("../scripts/applied.mjs");
-    const card = damageCard();
-    const goblin = actor("Actor.goblin", { value: 30, temp: 5 });
+    const card = game.messages.add(new Message({ type: "damage" }));
+    const goblin = actor({ value: 30, temp: 5 });
     await applyDamage(applied, goblin, 12, { [`${HP}.value`]: 23, [`${HP}.temp`]: 0 }, card);
-    await written();
     goblin.system.attributes.hp.value = 20; // Hit again by something else.
     await applied.undoDamage(card, goblin);
     expect(goblin.update).toHaveBeenLastCalledWith(
-      { [`${HP}.value`]: 27, [`${HP}.temp`]: 5, [`${HP}.tempmax`]: 0 },
+      { [`${HP}.value`]: 27, [`${HP}.temp`]: 5, [`${HP}.tempmax`]: 0, [`flags.${MODULE}.applied.${card.id}`]: _del },
       { dnd5e: { concentrationCheck: false } } // Hit points taken back are not damage.
     );
-    expect(card.getFlag(MODULE, "applied")).toEqual([]);
+    expect(applied.appliedTo(card, goblin)).toEqual([]);
   });
 
-  it("is recorded by the active GM for a player who can't update the card, and only for their own actor", async () => {
+  it("records nothing for damage from no card, and drops the records of cards deleted since", async () => {
     const applied = await import("../scripts/applied.mjs");
-    const card = damageCard("gm");
-    const gm = { query: vi.fn((name, data) => applied.onRecordQuery(data, { user: game.user })) };
-    game.users.activeGM = gm;
-    await applyDamage(applied, actor("Actor.pc"), 4, { [`${HP}.value`]: 26 }, card);
-    await written();
-    expect(card.getFlag(MODULE, "applied").map(e => e.target)).toEqual(["Actor.pc"]);
-    actor("Actor.npc", { owners: [] });
-    const npc = { actor: "Actor.npc", entry: { amount: 9 } };
-    expect(applied.onRecordQuery({ message: card.id, add: [npc] }, { user: game.user })).toBe(false);
+    const goblin = actor({ flags: { [MODULE]: { applied: { gone: [{ amount: 3, hp: { value: -3 } }] } } } });
+    const updates = { [`${HP}.value`]: 23 };
+    applied.onPreApplyDamage(goblin, 7, updates, {});
+    expect(updates).toEqual({ [`${HP}.value`]: 23 });
+    const card = game.messages.add(new Message({ type: "damage" }));
+    await applyDamage(applied, goblin, 7, updates, card);
+    expect(Object.keys(goblin.flags[MODULE].applied)).toEqual([card.id]);
+  });
+
+  it("drops the records of cards deleted since when undone too, in the same update", async () => {
+    const applied = await import("../scripts/applied.mjs");
+    const card = game.messages.add(new Message({ type: "damage" }));
+    const goblin = actor({ value: 30, flags: { [MODULE]: { applied: { gone: [{ amount: 3, hp: { value: -3 } }] } } } });
+    await applyDamage(applied, goblin, 7, { [`${HP}.value`]: 23 }, card);
+    goblin.flags[MODULE].applied.gone = [{ amount: 3, hp: { value: -3 } }]; // Recorded again elsewhere, its card deleted.
+    await applied.undoDamage(card, goblin);
+    const [changes] = goblin.update.mock.lastCall;
+    expect(changes[`flags.${MODULE}.applied.gone`]).toBe(_del);
+    expect(changes[`flags.${MODULE}.applied.${card.id}`]).toBe(_del);
   });
 });

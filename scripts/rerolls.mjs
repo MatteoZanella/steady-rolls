@@ -8,9 +8,10 @@
  * Each reroll is kept in its roll's options: `rerolls`, { id, key, index, old, new }. A
  * reroll no longer there was undone.
  */
-import { MODULE_ID, TEMPLATES } from "./common.mjs";
+import { MODULE_ID, TEMPLATES, attempt, labelled } from "./common.mjs";
 import { diceLanded } from "./dice.mjs";
 import { replaceRoll } from "./modes.mjs";
+import { redraw } from "./redraw.mjs";
 import { buildSame, canChange, dieOf, evaluateWith, locateResults, rebuildKind, resultAt } from "./rebuild.mjs";
 
 /** Message type of the info card. */
@@ -99,14 +100,13 @@ function previewUndo(button, removed) {
 /** Make a breakdown die a button, which runs `action` once: from a click, Enter or Space. */
 function asButton(item, className, label, action) {
   item.classList.add(className);
-  Object.assign(item, { role: "button", tabIndex: 0, ariaLabel: label });
-  item.dataset.tooltip = "";
+  Object.assign(labelled(item, label), { role: "button", tabIndex: 0 });
   const run = event => {
     if ( (event.type === "keydown") && !["Enter", " "].includes(event.key) ) return;
     event.preventDefault();
     item.removeEventListener("click", run);
     item.removeEventListener("keydown", run);
-    action().catch(err => console.error(`${MODULE_ID} | Could not change the die`, err));
+    attempt("change the die", action);
   };
   item.addEventListener("click", run);
   item.addEventListener("keydown", run);
@@ -141,9 +141,11 @@ async function reroll(message, rollIndex, key, index) {
   const content = game.i18n.format("STEADY_ROLLS.Reroll.Card", {
     user: game.user.name, faces: system.faces, label: system.label, old: entry.old, new: entry.new
   });
+  // Said by the actor whose die it is, as its roll: not whoever this user has selected (getSpeaker
+  // would take a controlled token first).
   await ChatMessage.implementation.create({
     type: REROLL_TYPE, system, content, whisper: message.whisper, blind: message.blind,
-    speaker: ChatMessage.implementation.getSpeaker({ user: game.user })
+    speaker: { ...message.speaker }
   });
 }
 
@@ -243,9 +245,8 @@ export function rerollCardModel() {
       const { message } = this.target;
       if ( !message ) return;
       button.disabled = true;
-      try { await undo(message, this.roll, this.reroll); }
-      catch(err) { console.error(`${MODULE_ID} | Could not undo the reroll`, err); }
-      finally { button.disabled = false; }
+      await attempt("undo the reroll", () => undo(message, this.roll, this.reroll));
+      button.disabled = false;
     }
   };
 }
@@ -253,6 +254,6 @@ export function rerollCardModel() {
 /** updateChatMessage (rolls) and deleteChatMessage: redraw the info cards of a roll's rerolls. */
 export function refreshRerollCards(message) {
   for ( const card of game.messages ) {
-    if ( (card.type === REROLL_TYPE) && (card.system.message === message.id) ) ui.chat?.updateMessage(card);
+    if ( (card.type === REROLL_TYPE) && (card.system.message === message.id) ) redraw(card, `its roll ${message.id} changed`);
   }
 }

@@ -48,6 +48,30 @@ describe("markRolling", () => {
   });
 });
 
+describe("markLanded", () => {
+  it("lands the totals of a roll seen rolling on this client, drawn once its dice land; not those of other rolls, nor later", async () => {
+    const { markLanded } = await load();
+    const root = () => {
+      document.body.innerHTML = '<div><button class="dice-roll"><span class="total">12</span></button></div>';
+      return document.body.firstChild;
+    };
+    const message = new Message({ flags: { [MODULE]: { rolling: game.time.serverTime } } });
+    const landed = r => r.querySelector(".total").classList.contains("steady-rolls-landed");
+    let r = root();
+    markLanded(message, r);
+    expect(landed(r)).toBe(false); // Still rolling.
+    delete message.flags[MODULE].rolling;
+    markLanded(message, r = root());
+    expect(landed(r)).toBe(true);
+    markLanded(new Message({}), r = root());
+    expect(landed(r)).toBe(false); // Never seen rolling.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
+    markLanded(message, r = root());
+    expect(landed(r)).toBe(false);
+    vi.restoreAllMocks();
+  });
+});
+
 describe("maskRolling", () => {
   function card(...rolls) {
     document.body.innerHTML = `<div class="card">${rolls.map(changed => `
@@ -64,16 +88,19 @@ describe("maskRolling", () => {
   }
   const rolling = () => new Message({ flags: { [MODULE]: { rolling: game.time.serverTime } } });
 
-  it("hides every result of a new roll, its breakdown and its applied damage", async () => {
+  it("hides every result of a new roll and its applied damage; its breakdown still opens, its dice tumbling", async () => {
     const { maskRolling } = await load();
     const root = card(false);
     maskRolling(rolling(), root);
     const button = root.querySelector("button.dice-roll");
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-busy")).toBe("true");
     expect(button.classList).toContain("steady-rolls-rolling");
     expect(root.querySelector(".total").textContent).not.toContain("12");
     expect(root.querySelector(".d20die").classList).toContain("steady-rolls-tumbling");
-    expect(root.querySelector(".roll-breakdown")).toBeNull();
+    const die = root.querySelector(".roll-breakdown li.roll");
+    expect([die.classList.contains("steady-rolls-tumbling"), die.textContent.trim()]).toEqual([true, ""]);
+    expect(root.querySelector(".roll-breakdown .total .value").textContent).not.toContain("7");
     expect(root.querySelector("damage-application")).toBeNull();
   });
 
@@ -82,8 +109,8 @@ describe("maskRolling", () => {
     const root = card(false, true);
     maskRolling(rolling(), root);
     const [kept, changed] = root.querySelectorAll("button.dice-roll");
-    expect(kept.disabled).toBe(false);
-    expect(changed.disabled).toBe(true);
+    expect(kept.hasAttribute("aria-busy")).toBe(false);
+    expect(changed.getAttribute("aria-busy")).toBe("true");
     const [, newDie] = root.querySelectorAll(".roll-breakdown li.roll");
     expect(root.querySelectorAll(".roll-breakdown")).toHaveLength(2);
     expect(newDie.classList).toContain("steady-rolls-tumbling");
@@ -101,6 +128,8 @@ describe("playDice", () => {
       flags: { [MODULE]: { rolling: game.time.serverTime, ...flags } },
       activity: { damage: { parts: [["1d8"]] } }
     }));
+    // From a card, as strikes.mjs rolls automatic damage only then.
+    message.system.origin = { system: { rendersSummaries: true } };
     return message;
   }
 
@@ -147,6 +176,18 @@ describe("playDice", () => {
     await diceLanded(attack);
     expect(attack.getFlag(MODULE, "rolling")).toBeUndefined();
     expect(isPlaying(attack)).toBe(false);
+  });
+
+  it("has the GM reveal a roll this user changed but can't update (the GM's save, rerolled by its owner)", async () => {
+    const { throwDice, diceLanded } = await load();
+    game.dice3d.animateRoll = vi.fn(async () => {});
+    const save = rolled("save");
+    save.author = "gm";
+    const query = vi.fn(async () => true);
+    game.users.activeGM = { query };
+    throwDice([save]);
+    await diceLanded(save);
+    expect(query).toHaveBeenCalledWith(`${MODULE}.saveRolls`, { message: save.id, data: { [`flags.${MODULE}.rolling`]: null } });
   });
 
   it("leaves rolls made by other users, and rolls not marked, to their own client", async () => {

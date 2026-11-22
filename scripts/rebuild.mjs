@@ -10,7 +10,7 @@
  * and dnd5e's critical dice (altered counts, copies) carry the tag of their source. Rolls whose
  * dice cannot be tracked (pools, functions, random counts) are not rebuilt.
  */
-import { DAMAGE_TYPES, MODULE_ID } from "./common.mjs";
+import { DAMAGE_TYPES, MODULE_ID, ownIn } from "./common.mjs";
 import { diceSoNiceHides, isPlaying, isRolling, throwDice } from "./dice.mjs";
 
 /** Term option holding a damage die's position in the formula before critical scaling. */
@@ -241,6 +241,16 @@ export function canModify(message) {
   return message.canUserModify(game.user, "update") || (ownsRoller(message, game.user) && !!game.users.activeGM);
 }
 
+/**
+ * Whether this user could change a message's rolls but for the GM: it owns the actor who rolled,
+ * can't update the message (another's), and no GM is connected to save the change. Its controls
+ * show, disabled, saying so: not as another's roll, which would hide that they exist.
+ */
+export function waitsForGM(message) {
+  return !!message.isContentVisible && !message.canUserModify(game.user, "update") && ownsRoller(message, game.user)
+    && !game.users.activeGM;
+}
+
 /** Whether a user owns the actor who made a message's rolls. */
 function ownsRoller(message, user) {
   return !!message.getAssociatedActor?.()?.testUserPermission(user, "OWNER");
@@ -335,7 +345,7 @@ export function throwAll(thrown) {
 
 /** A message's breakdowns inside `root`, without those of rolls folded into it. */
 export function breakdownsOf(root, own) {
-  return [...root.querySelectorAll(".roll-breakdown")].filter(p => p.closest(".card-summary") === own);
+  return ownIn(root, ".roll-breakdown", own);
 }
 
 /**

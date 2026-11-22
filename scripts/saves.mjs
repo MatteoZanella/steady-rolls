@@ -3,49 +3,49 @@
  * the card's target list (list.mjs), which here is the save list:
  * - a row per target and per save rolled, by name: the save, a total "?" for one this user can't
  *   see, or, for a target still to roll, a Roll button for its owner;
- * - the card's Save button rolls for the user's selected tokens, or their character's token on
- *   this scene, not for the card's targets, and names them; those who already rolled are struck
- *   through and not rolled again (rerolling their dice changes a save).
+ * - the card's Save button, "Roll for …", rolls for the user's tokens (targeted, else selected,
+ *   else its character's: list.mjs pick) that it rolls for (access.mjs rollsFor), still to save:
+ *   listed, or not yet (they join with their save); hidden without one;
+ * - its Add button only adds, without a roll: anyone else's (list.mjs pick).
  * Every roll goes through dnd5e's own Save button handler, which reads the card's
  * `evaluatedTargets`.
  * A token that saves without being targeted joins the card's targets (written by the active GM,
  * or the card's author without one).
  */
-import { inTurn, isSaveCard, named, rolledOn, rollerOf, summariesOn, targetKey } from "./common.mjs";
-import { addTargets, targetList } from "./list.mjs";
+import { rollsSaveOf, saveSight } from "./access.mjs";
+import { attempt, fewNames, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
+import { isRolling } from "./dice.mjs";
+import { addTargets, pick, removedFrom, targetList } from "./list.mjs";
 import { abbreviation } from "./modes.mjs";
 
-/** A token's or actor's key on a card: the token's uuid, or the actor's without a token. */
-function keyOf(subject) {
-  return (subject instanceof Actor) ? subject.uuid : (subject.document ?? subject).uuid;
-}
-
-/**
- * Whom the Save button rolls for: the user's selected tokens, or their character's token on this
- * scene. A character without one rolls from its sheet: a save card's targets are tokens.
- */
-function candidates() {
-  const selected = canvas.tokens?.controlled.filter(t => t.actor && t.document.isOwner) ?? [];
-  if ( selected.length ) return selected;
-  const token = game.user.character?.getActiveTokens()[0];
-  return token ? [token] : [];
+/** Whom the Save button rolls for (list.mjs pick). */
+function candidates(card) {
+  return pick(card).rolls;
 }
 
 /**
  * A card's save list, by name: its targets, and anyone else who saved. Each row is a save rolled
  * (its summary), a save this user can't see (`private`: its total shown as "?", as dnd5e shows a
  * private roll's), or a target still to roll (`pending`, and whether this user can roll for it).
- * Every row has its key, name and token image; `target` if it is a target.
+ * Every row has its key, name and token image; `target` if it is a target. A save rolled also has
+ * what a pill shows of it (list.mjs): `rolling`; once landed, its `total` if this user sees it, and
+ * its `result` ("success", "failure") if dnd5e lets this user know it.
  */
 export function saveRows(card, summaries) {
   const shown = new Map(summaries.map(s => [s.id, s]));
   const targets = new Set(card.system.targets.map(targetKey));
-  const rolled = new Map(card.getAssociatedRolls("save").map(save => {
+  const removed = removedFrom(card);
+  // A save by a target removed by hand isn't listed (it stays in the chat).
+  const saves = card.getAssociatedRolls("save").filter(save => targets.has(rollerOf(save)) || !removed.has(rollerOf(save)));
+  const rolled = new Map(saves.map(save => {
     const token = save.getAssociatedToken();
     const key = rollerOf(save);
+    const rolling = isRolling(save);
+    // What this user knows of it (access.mjs): its total, its success or failure, Legendary Resistance.
+    const { total, result, resisted } = saveSight(save, { rolling });
     const row = {
       key, name: token?.name ?? save.alias, img: token?.texture?.src ?? save.getAssociatedActor?.()?.img,
-      target: targets.has(key)
+      target: targets.has(key), rolling, total: total ? save.rolls[0].total : null, result, resisted
     };
     return [row.key, shown.has(save.id) ? { ...shown.get(save.id), ...row } : { ...row, private: true }];
   }));
@@ -56,7 +56,7 @@ export function saveRows(card, summaries) {
     const { actor, token } = TargetsField.resolve(descriptor);
     return [{
       key, name: token?.name ?? descriptor.name, img: descriptor.img, target: true,
-      pending: true, owner: !!(actor ?? token?.actor)?.isOwner
+      pending: true, owner: rollsSaveOf(actor ?? token?.actor)
     }];
   });
   return [...rolled.values(), ...pending].sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
@@ -68,6 +68,21 @@ function subjectOf(key) {
   return document?.object ?? document ?? null;
 }
 
+/**
+ * The tokens a row's Roll rolls for, by card id and token key, from its click until its roll is
+ * made: by id, not on the card's data model, which an update in between (another adding a target,
+ * a save joining) replaces, and which dnd5e's handler reads (evaluatedTargets).
+ */
+const pinned = new Map();
+
+/** Roll (`roll`) a card's save for these keys only; an empty list rolls as the Save button. */
+async function rollFor(card, keys, roll) {
+  if ( !keys.length ) return roll();
+  pinned.set(card.id, keys);
+  try { return await roll(); }
+  finally { pinned.delete(card.id); }
+}
+
 /** Saves' outcomes already keyed by actor as well (withSaveList#outcomes). */
 const keyed = new WeakSet();
 
@@ -77,9 +92,6 @@ const keyed = new WeakSet();
  */
 export function withSaveList(Base) {
   const Subclass = class extends Base {
-    /** The token a row's button rolls for, set by the button that triggers the roll. */
-    #only = null;
-
     /** Whether this card shows the save list. */
     get #listed() {
       return summariesOn() && isSaveCard(this.parent);
@@ -96,11 +108,9 @@ export function withSaveList(Base) {
       keyed.add(outcomes); // dnd5e caches them until reset: a save made, changed or deleted.
       const saves = this.parent.getAssociatedRolls("save").toSorted((a, b) => a.timestamp - b.timestamp);
       for ( const save of saves ) {
-        const [roll] = save.rolls;
-        if ( save.getAssociatedToken() || !(roll instanceof CONFIG.Dice.D20Roll) ) continue;
-        const key = rollerOf(save);
-        if ( roll.isSuccess || save.system.forceSuccess ) outcomes.set(key, "success");
-        else if ( roll.isFailure ) outcomes.set(key, "failure");
+        if ( save.getAssociatedToken() || !(save.rolls[0] instanceof CONFIG.Dice.D20Roll) ) continue;
+        const outcome = saveOutcome(save);
+        if ( outcome ) outcomes.set(rollerOf(save), outcome);
       }
       return outcomes;
     }
@@ -108,9 +118,9 @@ export function withSaveList(Base) {
     /** @inheritDoc */
     get evaluatedTargets() {
       if ( !this.#listed ) return super.evaluatedTargets;
-      if ( this.#only ) return [subjectOf(this.#only)].filter(Boolean);
-      const rolled = rolledOn(this.parent);
-      return candidates().filter(s => !rolled.has(keyOf(s)));
+      const keys = pinned.get(this.parent.id);
+      if ( keys ) return keys.map(subjectOf).filter(Boolean);
+      return candidates(this.parent);
     }
 
     /**
@@ -157,7 +167,8 @@ export function withSaveList(Base) {
     /** @inheritDoc */
     _onClickAction(event, target) {
       if ( this.#listed && (target.dataset.action === "rollSave") ) {
-        this.#only = target.dataset.steadyRollsSave ?? null;
+        const key = target.dataset.steadyRollsSave;
+        if ( key ) return rollingFrom(target, rollFor(this.parent, [key], () => super._onClickAction(event, target)));
         if ( !this.#canRoll() ) return;
       }
       return super._onClickAction(event, target);
@@ -167,29 +178,40 @@ export function withSaveList(Base) {
     _getButtonGroupContextOptions() {
       const options = super._getButtonGroupContextOptions();
       if ( !this.#listed ) return options;
-      const only = ui.context.target.dataset.steadyRollsSave ?? null;
+      const button = ui.context.target;
+      const key = button.dataset.steadyRollsSave;
       return options.map(option => ({ ...option, onClick: (event, group) => {
-        this.#only = only;
+        if ( key ) return rollFor(this.parent, [key], () => option.onClick(event, group));
         if ( this.#canRoll() ) return option.onClick(event, group);
       } }));
     }
 
-    /** Whether the Save button has anyone to roll for; if all already rolled, say so. */
+    /** Whether the Save button has anyone to roll for; if not, say so. */
     #canRoll() {
-      if ( this.#only ) return true;
-      const subjects = candidates();
-      if ( !subjects.length ) {
-        // dnd5e would roll for the character, even without a token on the scene.
-        ui.notifications.warn("DND5E.ActionWarningNoToken", { localize: true });
-        return false;
-      }
-      const rolled = rolledOn(this.parent);
-      if ( subjects.some(s => !rolled.has(keyOf(s))) ) return true;
-      ui.notifications.warn("STEADY_ROLLS.Save.AllRolled", { localize: true });
+      if ( candidates(this.parent).length ) return true;
+      // dnd5e would roll for the character, even without a token on the scene.
+      ui.notifications.warn("DND5E.ActionWarningNoToken", { localize: true });
       return false;
     }
   };
   return named(Subclass, Base);
+}
+
+/**
+ * A row's Roll, clicked: at once the die the save shows while its dice roll, in its place (the
+ * row's middle), so nothing moves when the save arrives; back to Roll if none does (a dialog
+ * cancelled). The card is drawn again with the save.
+ */
+function rollingFrom(button, rolled) {
+  if ( !button.isConnected ) return rolled;
+  const label = Array.from(button.childNodes);
+  button.setAttribute("aria-busy", "true");
+  button.replaceChildren(Object.assign(document.createElement("i"), { className: "fa-solid fa-dice-d20", inert: true }));
+  return Promise.resolve(rolled).finally(() => {
+    if ( !button.isConnected ) return;
+    button.removeAttribute("aria-busy");
+    button.replaceChildren(...label);
+  });
 }
 
 /** The Save button's label, for screen readers and its tooltip: the ability, if only one. */
@@ -199,23 +221,13 @@ function saveLabel(activity) {
   return ability ? game.i18n.format("STEADY_ROLLS.Save.RollAbility", { ability }) : game.i18n.localize("STEADY_ROLLS.Save.Roll");
 }
 
-/**
- * The Save button shows whom it rolls for, those who already rolled struck through; with no one
- * to roll for, a hint, and it is disabled.
- */
+/** The Save button says whom it rolls for ("Roll for Krusk, Goblin"); with no one, it isn't there. */
 function showSubjects(button, card) {
-  const rolled = rolledOn(card);
-  const subjects = candidates();
-  const names = subjects.map(subject => {
-    const name = document.createElement(rolled.has(keyOf(subject)) ? "s" : "span");
-    name.textContent = subject.name;
-    return name;
-  });
-  const text = button.querySelector(".steady-rolls-for");
-  if ( !names.length ) text.replaceChildren(game.i18n.localize("STEADY_ROLLS.Save.SelectTokens"));
-  else text.replaceChildren(...names.flatMap((n, i) => i ? [", ", n] : [n]));
-  button.disabled = !names.length || subjects.every(s => rolled.has(keyOf(s)));
-  button.toggleAttribute("data-tooltip", !button.disabled); // Inactive: no tooltip either.
+  const names = candidates(card).map(subject => subject.name);
+  button.querySelector(".steady-rolls-for").textContent = names.length ? game.i18n.format("STEADY_ROLLS.Save.RollFor", { names: fewNames(names) }) : "";
+  button.dataset.steadyRollsLabel ??= button.ariaLabel ?? "";
+  button.ariaLabel = names.length ? `${button.dataset.steadyRollsLabel}: ${names.join(", ")}` : button.dataset.steadyRollsLabel;
+  button.closest(".steady-rolls-save-roll").hidden = !names.length;
 }
 
 /** controlToken: the Save buttons' subjects follow the selection. */
@@ -240,14 +252,19 @@ function writesFor(card) {
  * createChatMessage and deleteChatMessage, for saves on a save card: see the module's doc. Saves
  * made together join one after another, none lost.
  */
-export function onSaveCardRoll(message) {
+export function onSaveCardRoll(message, { made = false } = {}) {
   const card = message.system?.origin;
   if ( (message.type !== "save") || !isSaveCard(card) ) return;
-  return inTurn(card.id, () => join(card));
+  return attempt("join the save list", () => inTurn(card.id, () => join(card, made ? message : null)));
 }
 
-/** A card's savers become its targets. */
-function join(card) {
+/**
+ * A card's savers become its targets, but those removed by hand; one that saves again (`saved`,
+ * a save just made) is back.
+ */
+async function join(card, saved) {
   if ( !game.messages.has(card.id) || !writesFor(card) ) return;
-  return addTargets(card, card.getAssociatedRolls("save").map(m => m.getAssociatedToken()).filter(Boolean));
+  const again = saved?.getAssociatedToken();
+  if ( again ) await addTargets(card, [again]);
+  return addTargets(card, card.getAssociatedRolls("save").map(m => m.getAssociatedToken()).filter(Boolean), { joining: true });
 }

@@ -4,11 +4,30 @@
  * an item card; it takes the place of the prompt's button, with Break Concentration under it while
  * it failed. No second card.
  */
-import { TEMPLATES, named, summariesOn } from "./common.mjs";
+import { TEMPLATES, attempt, named, summariesOn } from "./common.mjs";
 
 /** Whether a prompt asks for a concentration save. */
 function asksConcentration(prompt) {
   return prompt.buttons.some(button => button.type === "concentration");
+}
+
+/**
+ * Save data model whose success or failure, folded into a concentration prompt, shows as on its
+ * own card. dnd5e asks the save's origin (RollMessageData#displayResult): folded, that is the
+ * prompt, made by whoever applied the damage, usually the GM, so with challengeVisibility "player"
+ * the player who saved saw no green or red. dnd5e's own concentration save has no origin: the save
+ * itself is asked (its author, the player, always sees it), and so it is here.
+ */
+export function withConcentrationResult(Base) {
+  const Subclass = class extends Base {
+    /** @override */
+    get displayResult() {
+      const origin = this.origin;
+      if ( (origin?.type === "prompt") && asksConcentration(origin.system) ) return this.parent.shouldDisplayChallenge;
+      return super.displayResult;
+    }
+  };
+  return named(Subclass, Base);
 }
 
 /** Prompt card data model whose concentration save folds into it. */
@@ -28,8 +47,8 @@ export function withConcentrationSave(Base) {
     if ( button.ability in CONFIG.DND5E.abilities ) config.ability = button.ability;
     if ( button.dc ) config.target = Number(button.dc);
     target.disabled = true;
-    try { await actor.rollConcentration(config, {}, { data: { system: { origin: this.parent.id } } }); }
-    finally { target.disabled = false; }
+    await attempt("roll the concentration save", () => actor.rollConcentration(config, {}, { data: { system: { origin: this.parent.id } } }));
+    target.disabled = false;
   }
 
   const Subclass = class extends Base {

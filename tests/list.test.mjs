@@ -19,7 +19,7 @@ customElements.define("damage-application", class extends HTMLElement {
     return { ...options, multiplier: options.multiplier ?? (saved ? 0.5 : 1) };
   }
   calculateDamage(actor, options) {
-    const resists = actor.resistant && !options.ignore?.resistance?.has("fire");
+    const resists = actor.resistant && (options.ignore !== true) && !options.ignore?.resistance?.has("fire");
     const total = Math.floor(this.damages.reduce((sum, d) => sum + d.value, 0) * options.multiplier * (resists ? 0.5 : 1));
     // As dnd5e 6.1: potential, what the target has; active, what changes this amount.
     const potential = { resistance: new Set(actor.resistant ? ["fire"] : []), immunity: new Set(actor.immune ?? []), threshold: false };
@@ -28,8 +28,10 @@ customElements.define("damage-application", class extends HTMLElement {
   }
   getChangeSourceOptions(type, change, options) {
     const ignored = !!options.ignore?.[change]?.has(type);
+    const downgraded = (change === "immunity") && !!options.downgrade?.has(type);
     const title = `${type} ${change}`;
-    return { label: `${ignored ? "Ignoring " : ""}${title}`, title, mode: ignored ? "ignore" : "active", pressed: String(ignored) };
+    const mode = ignored ? "ignore" : (downgraded ? "downgrade" : "active");
+    return { label: `${ignored ? "Ignoring " : ""}${title}`, title, mode, pressed: String(ignored) };
   }
   buildMultiplierButtons(active) {
     const pressed = (active instanceof Set) ? active : new Set([active]);
@@ -47,13 +49,23 @@ customElements.define("effect-application", class extends HTMLElement {
   }
 });
 
-/** A token's actor, owned or not, which records the damage applied to it, with its effects and defences. */
-function token(id, { owner = true, resistant = false, immune } = {}) {
+/** A token's actor, owned, observed or neither, which records the damage applied to it, with its effects and defences. */
+function token(id, { owner = true, observer = false, resistant = false, immune } = {}) {
   const actor = {
-    name: id, isOwner: owner, resistant, immune, token: null, effects: [], applyDamage: vi.fn(async () => {}),
+    name: id, isOwner: owner, resistant, immune, token: null, effects: [], applyDamage: vi.fn(async () => {}), flags: {},
+    getFlag: (scope, key) => foundry.utils.getProperty(actor.flags, `${scope}.${key}`),
+    testUserPermission: (user, level) => owner || (observer && (level === "OBSERVER")),
     system: { attributes: { hp: { value: 30, temp: 0, damage: 10 } } }
   };
-  return { uuid: `Scene.s.Token.${id}`, documentName: "Token", actor };
+  // A token on the canvas is its own document here: dnd5e and Foundry read both.
+  const token = { uuid: `Scene.s.Token.${id}`, documentName: "Token", name: id, actor };
+  token.document = token;
+  return token;
+}
+
+/** Damage a card applied to a token's actor, recorded on it (applied.mjs): its entries, without their target. */
+function record(damage, token, entries) {
+  ((token.actor.flags[MODULE] ??= {}).applied ??= {})[damage.id] = entries;
 }
 
 /** dnd5e's descriptors of tokens, as TargetsField makes them. */
@@ -72,14 +84,15 @@ const appliedSlowed = (message = "ChatMessage.host") => ({
  * whether this user sees the damage; `playerEffects`: dnd5e lets players apply effects.
  */
 async function card({
-  tokens, type = "attack", saves = [], outcomes = {}, misses = [], effects = [], entries = [], visible = true, playerEffects = false
+  tokens, type = "attack", saves = [], outcomes = {}, misses = [], effects = [], entries = [], visible = true, playerEffects = false, playerDamage = false,
+  applied = []
 }) {
   game.settings.register("dnd5e", "chatCardSummary", { default: true });
   (await import("../scripts/settings.mjs")).registerSettings();
   const byUuid = new Map(tokens.map(t => [t.uuid, t]));
   globalThis.fromUuidSync = uuid => byUuid.get(uuid) ?? null;
   Object.assign(dnd5e, {
-    settings: { allowPlayerDamageTray: false, allowPlayerEffectsTray: playerEffects },
+    settings: { allowPlayerDamageTray: playerDamage, allowPlayerEffectsTray: playerEffects },
     dice: { aggregateDamageRolls: rolls => rolls },
     dataModels: { chatMessage: { fields: { TargetsField: { getDescriptors: descriptors } } } }
   });
@@ -96,11 +109,13 @@ async function card({
   const roll = new DamageRoll("28");
   roll._total = 28;
   const damage = game.messages.add(new Message({ type: "damage", visible, rolls: [roll], system: { origin: host } }));
+  for ( const { target, ...entry } of applied ) record(damage, byUuid.get(target), [entry]);
   host.getAssociatedRolls = kind => ((kind === "save") ? saves : (kind ? [] : [damage, ...saves]));
   const html = document.createElement("div");
   html.innerHTML = `<section class="steady-rolls-roll" data-steady-rolls-d20="${type}"></section>
-    <div class="steady-rolls-targets">${tokens.map(t => `
+    <div class="steady-rolls-targets"><div class="steady-rolls-caption"><span>Targets</span></div>${tokens.map(t => `
     <div class="steady-rolls-target" data-key="${t.uuid}" data-name="${t.actor.name}" data-target
+      data-access="${t.actor.isOwner ? "act" : (t.actor.testUserPermission(null, "OBSERVER") ? "see" : "glance")}"
       ${(type === "attack") ? `data-outcome="${misses.includes(t) ? "miss" : "hit"}"` : ""}>
       <span class="steady-rolls-who"></span>
       <span class="steady-rolls-name"><span></span><span class="steady-rolls-defences"></span></span>
@@ -116,12 +131,14 @@ async function card({
 }
 
 describe("a card's target list", () => {
-  it("shows what each target takes: nothing on a miss, less with a resistance; Apply goes to those that take something", async () => {
+  it("shows what each target takes: 0 on a miss (nothing to apply), less with a resistance; Apply goes to those that take something", async () => {
     game.user.isGM = true;
     const [hit, tough, missed] = [token("hit"), token("tough", { resistant: true }), token("missed")];
-    const { damage, cell, apply } = await card({ tokens: [hit, tough, missed], misses: [missed] });
-    expect([hit, tough, missed].map(t => cell(t).textContent)).toEqual(["28", "14", "28"]);
-    expect(cell(missed).querySelector(".steady-rolls-amount.off")).not.toBeNull(); // What it would take, struck through.
+    const { damage, cell, row, apply } = await card({ tokens: [hit, tough, missed], misses: [missed] });
+    expect([hit, tough, missed].map(t => cell(t).textContent)).toEqual(["28", "14", "0"]);
+    expect(cell(missed).querySelector(".steady-rolls-amount[data-steady-rolls-state=nothing]:not(button)")).not.toBeNull(); // Auto's 0: a value, not a choice.
+    expect(row(missed, "").closest("[data-key]").dataset.steadyRollsState).toBe("nothing"); // A no-op: never gold.
+    expect(row(hit, "").closest("[data-key]").dataset.steadyRollsState).toBe("apply");
     expect(cell(tough).querySelector("button").dataset.tooltip).toContain("STEADY_ROLLS.Amount.LeaveOut");
     expect(apply().textContent).toContain("STEADY_ROLLS.Apply.Many");
     expect(apply().textContent).toContain("STEADY_ROLLS.Apply.Damage");
@@ -169,37 +186,54 @@ describe("a card's target list", () => {
     ]);
   });
 
-  it("opens a target's drawer from its row: a multiplier set by hand, a resistance ignored (its chip goes), Auto again", async () => {
+  it("opens a target's drawer from its row: a multiplier set by hand is final, its defences not counted; Auto again", async () => {
     game.user.isGM = true;
     const tough = token("tough", { resistant: true });
     const { cell, row, html } = await card({ tokens: [tough] });
     const press = selector => html.querySelector(selector).click();
+    const counted = () => [row(tough, ".steady-rolls-defences .steady-rolls-defence"), html.querySelector(".steady-rolls-source")]
+      .map(node => !node.matches(".off"));
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true);
     press(".steady-rolls-target");
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(false);
     expect(html.querySelector(".steady-rolls-hp").textContent).toBe("DND5E.HP 30 → 16"); // For the GM.
+    expect(counted()).toEqual([true, true]);
     press('.steady-rolls-drawer .multiplier-button[value="2"]');
-    expect(cell(tough).textContent).toBe("×228");
-    press(".steady-rolls-source");
-    expect(cell(tough).textContent).toBe("×256");
-    expect(row(tough, ".steady-rolls-defence")).toBeNull();
+    expect(cell(tough).textContent).toBe("×256"); // What was rolled, times 2: its resistance not counted.
+    expect(counted()).toEqual([false, false]); // Still shown, grey.
     press('.steady-rolls-drawer .multiplier-button[value=""]');
-    expect(cell(tough).textContent).toBe("28");
+    expect(cell(tough).textContent).toBe("14");
+    expect(counted()).toEqual([true, true]);
     press(".steady-rolls-name");
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true);
   });
 
-  it("leaves an amount out with a click on it, keeping its value, and puts it back", async () => {
+  it("shows defences in the drawer, not as buttons: they are dnd5e's, counted by Auto", async () => {
+    game.user.isGM = true;
+    const warded = token("warded", { immune: ["poison"], resistant: true });
+    const { html } = await card({ tokens: [warded] });
+    html.querySelector(".steady-rolls-target").click(); // Its drawer.
+    const sources = [...html.querySelectorAll(".steady-rolls-source")];
+    expect(sources.map(s => s.tagName)).toEqual(["SPAN", "SPAN"]);
+    expect(sources.every(s => s.dataset.tooltip)).toBe(true); // Why each counts or not.
+  });
+
+  it("leaves an amount out with a click on it, as ×0 set by hand (0, nothing to apply), and puts it back to Auto", async () => {
     game.user.isGM = true;
     const hit = token("hit");
     const { cell, html, apply } = await card({ tokens: [hit] });
     const amount = () => cell(hit).querySelector(".steady-rolls-amount");
+    const pressed = () => [...html.querySelectorAll(".steady-rolls-drawer .multiplier-button")].filter(b => b.ariaPressed === "true").map(b => b.value);
+    expect(pressed()).toEqual([""]); // Auto.
     amount().click();
-    expect([amount().textContent, amount().matches(".off")]).toEqual(["28", true]);
+    expect([cell(hit).textContent, (amount().dataset.steadyRollsState === "nothing")]).toEqual(["×00", true]); // Its chip says why 0.
+    expect(pressed()).toEqual(["0"]);
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true); // Not the drawer.
     expect(apply()?.querySelector("button")?.disabled ?? true).toBe(true); // Nothing to give.
+    expect(amount().dataset.tooltip).toContain("STEADY_ROLLS.Amount.Auto");
     amount().click();
-    expect(amount().matches(".off")).toBe(false);
+    expect([cell(hit).textContent, (amount().dataset.steadyRollsState === "nothing")]).toEqual(["28", false]);
+    expect(pressed()).toEqual([""]);
   });
 
   it("shows an amount applied as applied, with its undo, and no longer applies it", async () => {
@@ -207,9 +241,9 @@ describe("a card's target list", () => {
     const hit = token("hit");
     game.settings.register("dnd5e", "chatCardSummary", { default: true });
     const { damage, host, html, cell, row, apply } = await card({ tokens: [hit] });
-    damage.flags[MODULE] = { applied: [{ target: hit.uuid, amount: 14, hp: { value: -14 } }] };
+    record(damage, hit, [{ amount: 14, hp: { value: -14 } }]);
     (await import("../scripts/list.mjs")).showAmounts(host, html);
-    expect(cell(hit).querySelector(".steady-rolls-amount.applied").textContent).toBe("14");
+    expect(cell(hit).querySelector(".steady-rolls-amount[data-steady-rolls-state=applied]").textContent).toBe("14");
     expect(cell(hit).querySelector(".steady-rolls-changed")).not.toBeNull(); // It would now take 28.
     expect(row(hit, ".steady-rolls-who .steady-rolls-undo")).not.toBeNull(); // In place of remove.
     expect(row(hit, ".steady-rolls-remove")).toBeNull();
@@ -244,7 +278,7 @@ describe("a card's target list", () => {
     hit.actor.effects.push(effect);
     const { row } = await card({ tokens: [hit, missed], misses: [missed], effects: [SLOWED] });
     expect(row(missed, ".steady-rolls-effect").ariaPressed).toBe("false");
-    const mark = row(hit, ".steady-rolls-effect.applied");
+    const mark = row(hit, ".steady-rolls-effect[data-steady-rolls-state=applied]");
     expect(mark.ariaLabel).toContain("STEADY_ROLLS.Effect.Remove");
     mark.click();
     await vi.waitFor(() => expect(effect.delete).toHaveBeenCalled());
@@ -255,7 +289,7 @@ describe("a card's target list", () => {
     const hit = token("hit");
     hit.actor.effects.push(appliedSlowed("ChatMessage.earlier"));
     const { row } = await card({ tokens: [hit], effects: [SLOWED] });
-    expect(row(hit, ".steady-rolls-effect.applied")).toBeNull();
+    expect(row(hit, ".steady-rolls-effect[data-steady-rolls-state=applied]")).toBeNull();
     expect(row(hit, ".steady-rolls-effect").ariaPressed).toBe("true");
   });
 
@@ -276,16 +310,82 @@ describe("a card's target list", () => {
     game.user.isGM = true;
     const missed = token("missed");
     const { damage, host, html, cell, apply } = await card({ tokens: [missed], misses: [missed] });
-    cell(missed).querySelector(".steady-rolls-amount").click(); // Put back.
+    html.querySelector(".steady-rolls-target").click(); // Its drawer: a miss takes 0 under Auto.
+    html.querySelector('.steady-rolls-drawer .multiplier-button[value="1"]').click();
     apply().click();
     await vi.waitFor(() => expect(missed.actor.applyDamage).toHaveBeenCalled());
     const choices = missed.actor.applyDamage.mock.calls[0][1][MODULE];
-    expect(choices).toMatchObject({ given: true });
+    expect(choices).toMatchObject({ multiplier: 1 }); // Given on a miss: ×1, set by hand.
     vi.resetModules(); // A reload: only the record is left.
-    damage.flags[MODULE] = { applied: [{ target: missed.uuid, amount: 28, hp: { value: -28 }, choices }] };
+    record(damage, missed, [{ amount: 28, hp: { value: -28 }, choices }]);
     (await import("../scripts/list.mjs")).showAmounts(host, html);
-    expect(cell(missed).querySelector(".steady-rolls-amount.applied").textContent).toBe("28");
+    expect(cell(missed).querySelector(".steady-rolls-amount[data-steady-rolls-state=applied]").textContent).toBe("28");
     expect(cell(missed).querySelector(".steady-rolls-changed")).toBeNull(); // Not "would now take 0".
+  });
+
+  it("stacks a target's effects past two: those it gets, three then how many more; a toggle for all, each its pill in the drawer", async () => {
+    game.user.isGM = true;
+    const hit = token("hit");
+    const effects = ["a", "b", "c", "d"].map(id => ({ ...SLOWED, id, uuid: `Item.spell.ActiveEffect.${id}`, name: id, img: `${id}.webp` }));
+    const { row } = await card({ tokens: [hit], effects });
+    await vi.waitFor(() => expect(row(hit, ".steady-rolls-effect-stack")).not.toBeNull());
+    const stack = () => row(hit, ".steady-rolls-effect-stack");
+    const images = () => [...stack().querySelectorAll("img")].map(i => i.getAttribute("src"));
+    expect(images()).toEqual(["a.webp", "b.webp", "c.webp"]);
+    expect(stack().querySelector(".steady-rolls-fx-more").textContent).toBe("+1");
+    expect(stack().ariaPressed).toBe("true"); // A hit gets them all.
+    expect(row(hit, ".steady-rolls-marks > .steady-rolls-effect")).toBeNull();
+    const pills = row(hit, ".steady-rolls-drawer").querySelectorAll(".steady-rolls-effect-pill");
+    expect(pills).toHaveLength(4);
+    // One left out: the stack shows the others, in order; a click gives them all again.
+    pills[1].click();
+    await vi.waitFor(() => expect(images()).toEqual(["a.webp", "c.webp", "d.webp"]));
+    expect(stack().ariaPressed).toBe("false");
+    stack().click();
+    await vi.waitFor(() => expect(stack().ariaPressed).toBe("true"));
+    // Pressed, it leaves them all out: their faces, faded, and the stack dashed.
+    stack().click();
+    await vi.waitFor(() => expect(stack().dataset.steadyRollsState).toBe("nothing"));
+    expect(images()).toEqual(["a.webp", "b.webp", "c.webp"]);
+    expect(stack().querySelectorAll(".steady-rolls-fx[data-steady-rolls-state=nothing]")).toHaveLength(3);
+  });
+
+  it("is drawn again only for what its rows show of an actor that changed: not a Legendary Resistance spent, an item's uses, an effect's duration", async () => {
+    game.user.isGM = true;
+    const hit = token("hit");
+    Object.assign(hit.actor, { documentName: "Actor", uuid: `${hit.uuid}.Actor` });
+    const { host, damage, html } = await card({ tokens: [hit], effects: [SLOWED] });
+    const message = document.body.appendChild(document.createElement("div"));
+    message.className = "message";
+    message.dataset.messageId = host.id;
+    message.append(html);
+    const { onActorChange, onEffectChange, onItemChange } = await import("../scripts/redraw.mjs");
+    const redrawn = change => {
+      ui.chat.updateMessage.mockClear();
+      change();
+      return ui.chat.updateMessage.mock.calls.length > 0;
+    };
+    const effect = (data, parent = hit.actor) => ({ name: "e", parent, system: { changes: [] }, ...data });
+    const item = (data, diff) => onItemChange({ name: "i", parent: hit.actor, effects: [], ...data }, diff);
+    const table = [
+      ["a Legendary Resistance spent", () => onActorChange(hit.actor, { system: { resources: { legres: { spent: 1 } } } }), false],
+      ["its hit points (no drawer open)", () => onActorChange(hit.actor, { system: { attributes: { hp: { value: 3 } } } }), false],
+      ["a resistance gained", () => onActorChange(hit.actor, { system: { traits: { dr: { value: ["fire"] } } } }), true],
+      ["its AC (an attack's row)", () => onActorChange(hit.actor, { system: { attributes: { ac: { flat: 18 } } } }), true],
+      ["this card's damage recorded", () => onActorChange(hit.actor, { flags: { [MODULE]: { applied: { [damage.id]: [] } } } }), true],
+      ["another card's damage recorded", () => onActorChange(hit.actor, { flags: { [MODULE]: { applied: { other: [] } } } }), false],
+      ["its permission", () => onActorChange(hit.actor, { ownership: { someone: 2 } }), true],
+      ["an effect's duration", () => onEffectChange(effect({ system: { changes: [{ key: "system.traits.dr.value" }] } }), { duration: { rounds: 2 } }), false],
+      ["an effect granting a resistance", () => onEffectChange(effect({ system: { changes: [{ key: "system.traits.dr.value" }] } })), true],
+      ["cover taken (a status: dnd5e's AC reads it, no change key)", () => onEffectChange(effect({ statuses: new Set(["coverHalf"]), system: { changes: [] } })), true],
+      ["an effect of no interest (a speed)", () => onEffectChange(effect({ system: { changes: [{ key: "system.attributes.movement.walk" }] } })), false],
+      ["this card's effect given", () => onEffectChange(effect({ system: { changes: [], origin: { message: host.uuid ?? `ChatMessage.${host.id}` } } })), true],
+      ["an item's uses", () => item({ type: "spell" }, { system: { uses: { spent: 1 } } }), false],
+      ["armor worn", () => item({ type: "equipment" }, { system: { equipped: true } }), true],
+      ["a weapon worn", () => item({ type: "weapon" }, { system: { equipped: true } }), false]
+    ];
+    for ( const [what, change, expected] of table ) expect(redrawn(change), what).toBe(expected);
+    message.remove();
   });
 
   it("lets a player give the card's effects though they can't see its damage, which isn't still to roll", async () => {
@@ -295,10 +395,59 @@ describe("a card's target list", () => {
     expect(apply().textContent).toContain("Slowed");
   });
 
+  it("shows an observer what a target takes, without acting on it", async () => {
+    const watched = token("watched", { owner: false, observer: true });
+    const { cell, apply } = await card({ tokens: [watched] });
+    expect(cell(watched).textContent).toBe("28"); // A number, as for the GM: its colour tells its state.
+    expect(cell(watched).querySelector("button")).toBeNull();
+    expect(apply()).toBeNull();
+  });
+
+  it("folds once everything is given, to pills, a summary: nothing in it to press", async () => {
+    game.user.isGM = true;
+    const hit = token("hit");
+    const { html } = await card({ tokens: [hit], applied: [{ target: hit.uuid, amount: 28, hp: { value: -28 } }] });
+    expect(html.querySelector(".steady-rolls-targets").hasAttribute("data-steady-rolls-folded")).toBe(true);
+    expect(html.querySelector(".steady-rolls-who").inert).toBe(true); // Its undo isn't there to press.
+  });
+
+  it("folds and opens from its caption; folded, opens on a click on a target, with its drawer", async () => {
+    game.user.isGM = true;
+    const hit = token("hit");
+    const { html } = await card({ tokens: [hit] });
+    const list = html.querySelector(".steady-rolls-targets");
+    const name = list.querySelector(".steady-rolls-caption > span");
+    expect([list.hasAttribute("data-steady-rolls-folded"), name.ariaExpanded]).toEqual([false, "true"]);
+    name.click();
+    expect([list.hasAttribute("data-steady-rolls-folded"), name.ariaExpanded]).toEqual([true, "false"]);
+    html.querySelector(".steady-rolls-target").click();
+    expect(list.hasAttribute("data-steady-rolls-folded")).toBe(false);
+    expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(false);
+  });
+
+  it("has nothing to fold without targets", async () => {
+    game.user.isGM = true;
+    const { html } = await card({ tokens: [] });
+    expect(html.querySelector(".steady-rolls-caption").hasAttribute("data-steady-rolls-fold")).toBe(false);
+    expect(html.querySelector(".steady-rolls-chevron")).toBeNull();
+  });
+
+  it("folds for a player once they gave all they may give, though another's monster still waits for the GM", async () => {
+    const [mine, watched] = [token("mine"), token("watched", { owner: false, observer: true })];
+    const { html } = await card({ tokens: [mine, watched], playerDamage: true, applied: [{ target: mine.uuid, amount: 28, hp: { value: -28 } }] });
+    expect(html.querySelector(".steady-rolls-targets").hasAttribute("data-steady-rolls-folded")).toBe(true);
+  });
+
+  it("folds for a player too once the GM gave everything, though they can't apply", async () => {
+    const mine = token("mine");
+    const { html } = await card({ tokens: [mine], applied: [{ target: mine.uuid, amount: 28, hp: { value: -28 } }] });
+    expect(html.querySelector(".steady-rolls-targets").hasAttribute("data-steady-rolls-folded")).toBe(true);
+  });
+
   it("shows a player only what their own tokens take, in words, without Apply or options", async () => {
     const [mine, theirs] = [token("mine"), token("theirs", { owner: false })];
     const { cell, apply, html } = await card({ tokens: [mine, theirs] });
-    expect(cell(mine).textContent).toBe('STEADY_ROLLS.Amount.Incoming {"amount":"28"}');
+    expect(cell(mine).textContent).toBe("28");
     expect(cell(theirs).textContent).toBe("");
     expect(html.querySelector(".steady-rolls-takes button, .steady-rolls-drawer:not([data-steady-rolls-closed])")).toBeNull();
     expect(apply()).toBeNull();
@@ -306,37 +455,93 @@ describe("a card's target list", () => {
 });
 
 describe("a card's targets", () => {
-  /** An attack card, its targets on its attack, with a caption's add buttons and a row per target. */
-  async function attackCard(author = "player") {
+  /**
+   * An attack card, its targets on its attack (the goblin), with a row per target and its Add
+   * button; what this user targets and selects, from the card's tokens and `others`.
+   */
+  async function attackCard(author = "player", { targeted = () => [], selected = () => [], others = [] } = {}) {
     game.settings.register("dnd5e", "chatCardSummary", { default: true });
     const [goblin, orc] = [token("goblin"), token("orc")];
-    globalThis.fromUuidSync = uuid => [goblin, orc].find(t => t.uuid === uuid) ?? null;
+    game.user.targets = new Set(targeted({ goblin, orc }));
+    globalThis.canvas = { tokens: { controlled: selected({ goblin, orc }) } };
+    globalThis.fromUuidSync = uuid => [goblin, orc, ...others].find(t => t.uuid === uuid) ?? null;
     dnd5e.settings = { allowPlayerDamageTray: false, allowPlayerEffectsTray: false };
     dnd5e.dataModels.chatMessage = { fields: { TargetsField: { getDescriptors: descriptors } } };
     const host = game.messages.add(new Message({ author, activity: { type: "attack" }, system: { rendersSummaries: true, targets: [] } }));
     const attack = game.messages.add(new Message({ type: "attack", author, system: { origin: host, targets: descriptors([goblin]) } }));
     host.getAssociatedRolls = kind => [attack].filter(m => !kind || (m.type === kind));
     const html = document.createElement("div");
-    html.innerHTML = `<div class="steady-rolls-targets"><div class="steady-rolls-caption">
-      <button data-steady-rolls-targets="targeted"></button><button data-steady-rolls-targets="selected"></button></div>
-      <div class="steady-rolls-target" data-key="${goblin.uuid}" data-name="goblin" data-target data-outcome="hit">
+    html.innerHTML = `<div class="steady-rolls-targets"><div class="steady-rolls-caption"><span>Targets</span></div>
+      <div class="steady-rolls-target" data-key="${goblin.uuid}" data-name="goblin" data-target data-outcome="hit" data-access="act">
       <span class="steady-rolls-who"></span><span class="steady-rolls-defences"></span><span class="steady-rolls-takes"></span><span class="steady-rolls-marks"></span>
-      </div></div><div class="steady-rolls-apply" hidden></div>`;
+      </div></div>
+      <div class="card-buttons steady-rolls-adds" hidden><button data-steady-rolls-add><span class="steady-rolls-for"></span></button></div>
+      <div class="steady-rolls-apply" hidden></div>`;
     (await import("../scripts/list.mjs")).showAmounts(host, html);
     const click = selector => html.querySelector(selector).click();
-    return { goblin, orc, host, attack, html, click };
+    const add = () => html.querySelector(".steady-rolls-adds");
+    return { goblin, orc, host, attack, html, click, add };
   }
 
-  it("are added from the user's targeted or selected tokens to the message that owns them, the attack, once each", async () => {
-    const { goblin, orc, host, attack, click } = await attackCard();
-    game.user.targets = new Set([goblin, orc]);
-    click('[data-steady-rolls-targets="targeted"]');
+  it("are added from the Add button, which names them: the targeted tokens not listed yet, to the attack", async () => {
+    const { goblin, orc, host, attack, add, click } = await attackCard("player", { targeted: t => [t.goblin, t.orc] });
+    expect([add().hidden, add().textContent.trim()]).toEqual([false, "orc"]); // The goblin is listed already.
+    click(".steady-rolls-adds button");
     await vi.waitFor(() => expect(attack.system.targets.map(t => t.token)).toEqual([goblin.uuid, orc.uuid]));
     expect(host.system.targets).toEqual([]);
-    globalThis.canvas = { tokens: { controlled: [orc] } };
-    const update = vi.spyOn(attack, "update");
-    click('[data-steady-rolls-targets="selected"]');
-    expect(update).not.toHaveBeenCalled(); // The orc is already a target.
+  });
+
+  it("are added from the selection when nothing new is targeted; with nothing new, Add says why, disabled", async () => {
+    expect((await attackCard("player", { targeted: t => [t.goblin], selected: t => [t.orc] })).add().textContent.trim()).toBe("orc");
+    const why = async options => {
+      const button = (await attackCard("player", options)).add().querySelector("button");
+      return [button.disabled, button.closest("[hidden]") === null, button.textContent.trim().split(" ")[0]];
+    };
+    expect(await why({ targeted: t => [t.goblin] })).toEqual([true, true, "STEADY_ROLLS.Targets.AddListed"]);
+    expect(await why({})).toEqual([true, true, "STEADY_ROLLS.Targets.AddNone"]);
+    expect((await attackCard("player", { targeted: t => [t.goblin] })).add().textContent).toContain("goblin");
+  });
+
+  it("are added only by who may change the card: another player has no Add, even for their own token", async () => {
+    const mine = token("mine");
+    const { add } = await attackCard("someone else", { targeted: () => [mine], others: [mine] });
+    expect(add().hidden).toBe(true);
+  });
+
+  it("are named on a button three at most, else two and how many more (its label names them all)", async () => {
+    const { fewNames } = await import("../scripts/common.mjs");
+    expect(fewNames(["a", "b", "c"])).toBe("a, b, c");
+    expect(fewNames(["a", "b", "c", "d", "e"])).toBe("a, b +3");
+  });
+
+  it("show a pill given something by the card as given, gold, without its amount", async () => {
+    const theirs = token("theirs", { owner: false });
+    const { html, damage, host } = await card({ tokens: [theirs] });
+    // Drawn as the template draws another's target: a pill.
+    html.querySelector(".steady-rolls-target").outerHTML = `<div class="steady-rolls-pills"><span class="steady-rolls-pill" data-key="${theirs.uuid}"
+      data-name="theirs"><span class="steady-rolls-name"><span>theirs</span></span></span></div>`;
+    const show = async () => (await import("../scripts/list.mjs")).showAmounts(host, html);
+    const pill = () => html.querySelector(".steady-rolls-pill");
+    await show();
+    expect(pill().dataset.steadyRollsState).toBeUndefined();
+    record(damage, theirs, [{ amount: 9, hp: { value: -9 } }]);
+    await show();
+    expect(pill().dataset.steadyRollsState).toBe("applied");
+    expect(pill().textContent).not.toContain("9");
+  });
+
+  it("roll a save still to roll from a click anywhere on its row, as its Roll button", async () => {
+    const { html } = await attackCard();
+    const row = html.querySelector(".steady-rolls-target");
+    const roll = Object.assign(document.createElement("button"), { className: "steady-rolls-save" });
+    const rolled = vi.fn();
+    roll.addEventListener("click", rolled);
+    row.append(roll);
+    row.querySelector(".steady-rolls-takes").click();
+    expect(rolled).toHaveBeenCalledTimes(1);
+    roll.setAttribute("aria-busy", "true"); // Rolling already: once is enough.
+    row.querySelector(".steady-rolls-takes").click();
+    expect(rolled).toHaveBeenCalledTimes(1);
   });
 
   it("are removed from a row, by who may change the card only", async () => {
@@ -363,6 +568,41 @@ describe("a card's targets", () => {
   });
 });
 
+describe("a card's list for this user", () => {
+  it("has a row for each target it owns or observes, and a pill for the others, telling what dnd5e lets it know", async () => {
+    game.settings.register("dnd5e", "chatCardSummary", { default: true });
+    const [mine, watched, theirs] = [token("mine"), token("watched", { owner: false, observer: true }), token("theirs", { owner: false })];
+    globalThis.fromUuidSync = uuid => [mine, watched, theirs].find(t => t.uuid === uuid) ?? null;
+    const { targetList } = await import("../scripts/list.mjs");
+    const host = game.messages.add(new Message({ activity: { type: "attack" }, system: { rendersSummaries: true, targets: [] } }));
+    host.getAssociatedRolls = () => [];
+    const row = (t, outcome) => ({ key: t.uuid, name: t.actor.name, outcome, target: true });
+    const list = targetList(host, [row(mine, "hit"), row(watched, "miss"), row(theirs, "miss"), { ...row(theirs, "unknown"), key: "gone" }]);
+    expect(list.rows.map(r => [r.name, r.access])).toEqual([["mine", "act"], ["watched", "see"]]);
+    expect(list.pills.map(p => p.glance?.icon ?? null)).toEqual(["fa-xmark", null]); // A miss; nothing known.
+    expect(list.count).toBe(4);
+  });
+
+  it("shows another's pill its AC where dnd5e shows it, and grey after a miss or a save that negates all; waiting for a save", async () => {
+    game.settings.register("dnd5e", "chatCardSummary", { default: true });
+    const theirs = token("theirs", { owner: false });
+    globalThis.fromUuidSync = uuid => ((uuid === theirs.uuid) ? theirs : null);
+    const { targetList } = await import("../scripts/list.mjs");
+    const activity = { type: "save", damage: { onSave: "none", parts: [{}] }, effects: [] };
+    const host = game.messages.add(new Message({ activity, system: { rendersSummaries: true, targets: [] } }));
+    host.getAssociatedRolls = () => [];
+    host.getAssociatedActivity = () => activity;
+    const pill = data => targetList(host, [{ key: theirs.uuid, name: "theirs", target: true, ...data }]).pills[0];
+    // attackRollVisibility "all": the AC on a shield, red on a miss; "hideAC": the miss alone.
+    expect(pill({ outcome: "miss", ac: 15, shield: { label: "Miss · AC 15" } }).glance).toMatchObject({ text: "15", kind: "fa-shield", tone: "bad" });
+    expect(pill({ outcome: "miss", ac: null }).glance).toMatchObject({ icon: "fa-xmark", tone: "bad" });
+    expect([pill({ outcome: "miss" }), pill({ outcome: "hit" }), pill({ outcome: "unknown" })].map(p => p.rest)).toEqual(["nothing", null, null]);
+    expect([pill({ pending: true }), pill({ result: "success" }), pill({ result: "failure" })].map(p => p.rest)).toEqual(["waiting", "nothing", null]);
+    activity.damage.onSave = "half"; // Half on a success: something to give.
+    expect(pill({ result: "success" }).rest).toBeNull();
+  });
+});
+
 describe("an attack card's rows", () => {
   it("are its attack's targets, hits first as dnd5e sorts them, a critical hit as such", async () => {
     game.settings.register("dnd5e", "chatCardSummary", { default: true });
@@ -379,7 +619,7 @@ describe("an attack card's rows", () => {
     expect(targetRows(host)).toEqual([
       {
         key: "Scene.s.Token.goblin", name: "Goblin", img: "goblin.webp", outcome: "miss", ac: 15, target: true,
-        shield: { label: "STEADY_ROLLS.Target.Miss · DND5E.ArmorClass 15" }
+        shield: { label: "STEADY_ROLLS.Target.Miss · DND5E.ArmorClass 15" }, hidden: false
       }
     ]);
     attack.rolls = [{ isCritical: true, isFumble: false }];
@@ -388,5 +628,25 @@ describe("an attack card's rows", () => {
     // While its dice roll, the outcome is not told: the AC alone, in grey.
     attack.flags = { ...attack.flags, "steady-rolls": { ...attack.flags?.["steady-rolls"], rolling: game.time.serverTime } };
     expect(targetRows(host).map(r => [r.outcome, r.shield.label])).toEqual([["unknown", "DND5E.ArmorClass 15"], ["unknown", "DND5E.ArmorClass 13"]]);
+  });
+
+  it("tell hit or miss and AC where dnd5e hides them, but for targets this user may observe: their sheet shows the AC", async () => {
+    game.settings.register("dnd5e", "chatCardSummary", { default: true });
+    const mine = { actor: { testUserPermission: () => true, statuses: new Set(), system: { attributes: { ac: { value: 15 } } } } };
+    globalThis.fromUuidSync = uuid => (uuid.endsWith("mine") ? mine : { actor: { testUserPermission: () => false } });
+    const { targetRows } = await import("../scripts/list.mjs");
+    const host = game.messages.add(new Message({ activity: { type: "attack" }, system: { rendersSummaries: true, targets: [] } }));
+    const targets = [
+      { token: "Scene.s.Token.mine", name: "Mine", ac: 15, isMiss: false },
+      { token: "Scene.s.Token.monster", name: "Monster", ac: 13, isMiss: false }
+    ];
+    const attack = game.messages.add(new Message({ type: "attack", rolls: [{ isCritical: false }], system: {
+      origin: host, targets,
+      _prepareTargetsContext: () => targets.map(t => ({ ...t, showResult: false, showAC: false, hasAC: true }))
+    } }));
+    host.getAssociatedRolls = kind => [attack].filter(m => !kind || (m.type === kind));
+    expect(targetRows(host).map(r => [r.name, r.outcome, r.ac, r.hidden])).toEqual([
+      ["Mine", "hit", 15, false], ["Monster", "unknown", null, true]
+    ]);
   });
 });

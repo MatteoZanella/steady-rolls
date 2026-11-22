@@ -81,3 +81,21 @@ describe("onPreUseActivity", () => {
     expect(dialog.configure).toBe(false);
   });
 });
+
+describe("showsResisted", () => {
+  const save = (resisted, owner) => ({ system: { resisted }, getAssociatedActor: () => ({ isOwner: owner }) });
+
+  it("shows a save turned by Legendary Resistance to its owner and the GM always, to others as the GM chooses", async () => {
+    await load();
+    const { showsResisted } = await import("../scripts/access.mjs");
+    game.user.isGM = false;
+    expect(showsResisted(save(false, true))).toBe(false);
+    expect(showsResisted(save(true, true))).toBe(true);
+    expect(showsResisted(save(true, false))).toBe(true); // Shown by default.
+    await game.settings.set(MODULE, "showResisted", false);
+    expect(showsResisted(save(true, false))).toBe(false);
+    expect(showsResisted(save(true, true))).toBe(true);
+    game.user.isGM = true;
+    expect(showsResisted(save(true, false))).toBe(true);
+  });
+});

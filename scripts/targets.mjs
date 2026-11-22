@@ -11,6 +11,7 @@
  * type's colour; areas thinner than a square (walls) outlined; a right-click while placing asking
  * before skipping the template.
  */
+import { editsTargets, targetsToken } from "./access.mjs";
 import { named } from "./common.mjs";
 import { templateAid } from "./settings.mjs";
 
@@ -34,7 +35,7 @@ export function tokensInside(activity, regions) {
   const disposition = affected(activity);
   return scene.tokens.filter(token => token.actor
     && (token.disposition !== CONST.TOKEN_DISPOSITIONS.SECRET)
-    && (game.user.isGM || !token.hidden)
+    && targetsToken(token)
     && ((disposition === null) || (token.disposition === disposition))
     && regions.some(region => token.testInsideRegion(region)));
 }
@@ -45,7 +46,7 @@ function enabled() {
 
 /** Write targets to an item card, if this user can. */
 function setCardTargets(card, tokens) {
-  if ( !card?.id || !game.messages.has(card.id) || !card.canUserModify(game.user, "update") ) return;
+  if ( !card?.id || !game.messages.has(card.id) || !editsTargets(card) ) return;
   const { TargetsField } = dnd5e.dataModels.chatMessage.fields;
   return card.update({ "system.targets": TargetsField.getDescriptors(tokens) });
 }
@@ -322,9 +323,24 @@ export function onPostUseTemplate(activity, usageConfig, results) {
   return setCardTargets(results.message, tokensInside(activity, results.templates));
 }
 
-/** Usage card: remembers itself while its Place Template button places one. */
+/**
+ * Usage card: remembers itself while its Place Template button places one. With a target list, the
+ * button goes to the list's caption, for who may change the card's targets only (its author, the
+ * GM): placing it gives the card its targets, which is what it is for there.
+ */
 export function withTemplateTargets(Base) {
   const Subclass = class extends Base {
+    /** @inheritDoc */
+    async _prepareContext(options) {
+      const context = await super._prepareContext(options);
+      const template = context.targetList && context.additionalButtons?.placeTemplate?.entries?.[0];
+      if ( !template ) return context;
+      if ( editsTargets(this.parent) ) context.targetList = { ...context.targetList, template };
+      delete context.additionalButtons.placeTemplate;
+      if ( foundry.utils.isEmpty(context.additionalButtons) ) delete context.additionalButtons;
+      return context;
+    }
+
     /** @inheritDoc */
     _onClickAction(event, target) {
       const action = target.dataset.action ?? this.getButton(target)?.action;

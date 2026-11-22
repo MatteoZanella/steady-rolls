@@ -79,6 +79,11 @@ export function registerSettings() {
       owner: "STEADY_ROLLS.Settings.Rerolls.Owner"
     }
   });
+  game.settings.register(MODULE_ID, "showResisted", {
+    name: "STEADY_ROLLS.Settings.ShowResisted.Name",
+    hint: "STEADY_ROLLS.Settings.ShowResisted.Hint",
+    scope: "world", config: true, type: Boolean, default: true
+  });
 }
 
 /** A fast-forward choice: a roll type, or "useChoices". */
