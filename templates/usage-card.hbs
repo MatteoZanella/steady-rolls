@@ -5,10 +5,12 @@
 {{> "dnd5e.card-face" buttonGroups=false additionalButtons=false }}
 {{/if}}
 
+{{!-- Its rolls in their order, whenever they were rolled: the attack (or the box to roll it), the others, the damage (or its box). --}}
+{{> "modules/steady-rolls/templates/pending-roll.hbs" roll=pendingAttack }}
 {{#each summaries}}
 <div class="card-summary" data-message-id="{{ id }}" data-target-uuid="{{ token.uuid }}">{{{ html }}}</div>
 {{/each}}
-{{> "modules/steady-rolls/templates/pending-roll.hbs" }}
+{{> "modules/steady-rolls/templates/pending-roll.hbs" roll=pendingRoll later=pendingAttack }}
 
 
 {{#if targetList}}

@@ -6,7 +6,7 @@
  * the recorded AC becomes the current one, and hit or miss follows. Nothing changes on its own:
  * when Shield ends, past attacks stay as they were.
  */
-import { targetKey } from "./common.mjs";
+import { inTurn, targetKey } from "./common.mjs";
 
 /** A target's AC now, as dnd5e records it (TargetsField.getDescriptors): null behind total cover; undefined if not found. */
 export function currentAC({ actor, token } = {}) {
@@ -23,10 +23,13 @@ export function changedAC(target) {
 
 /** Record a target's AC now on the attack that owns it, by its row's key. */
 export function updateAC(owner, key) {
-  const targets = owner.system.targets.map(t => {
-    if ( targetKey(t) !== key ) return t;
-    const now = currentAC(t);
-    return (now === undefined) ? t : { ...t, ac: now };
+  // In turn with the other changes to its targets (list.mjs: added, removed), read when its turn comes: none lost.
+  return inTurn(owner.id, () => {
+    const targets = owner.system.targets.map(t => {
+      if ( targetKey(t) !== key ) return t;
+      const now = currentAC(t);
+      return (now === undefined) ? t : { ...t, ac: now };
+    });
+    return owner.update({ "system.targets": targets });
   });
-  return owner.update({ "system.targets": targets });
 }

@@ -12,6 +12,10 @@ function dnd5eClasses({ summaries = true } = {}) {
     get rendersSummaries() {
       return summaries;
     }
+    // dnd5e's card methods the module builds on (steady-rolls.mjs register checks them).
+    _prepareButtons() { return []; }
+    _prepareButtonGroups() {}
+    async _prepareContext() { return {}; }
   }
   const usage = summaries ? Usage : Model;
   CONFIG.ChatMessage = {

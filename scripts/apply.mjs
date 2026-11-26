@@ -6,8 +6,9 @@
 import { appliesDamageTo, givesEffectsTo } from "./access.mjs";
 import { amountLabel, choicesOf, engineFor } from "./amounts.mjs";
 import { appliedTo, undoDamage } from "./applied.mjs";
-import { MODULE_ID, actorOf, attempt, element, format, localize, memoOf, quiet } from "./common.mjs";
+import { MODULE_ID, actorOf, attempt, element, format, inTurn, localize, memoOf, quiet } from "./common.mjs";
 import { appliedEffect, applierFor } from "./effects.mjs";
+import { holding } from "./redraw.mjs";
 
 /** A row's undo, on its avatar: everything the card gave the target, named ("Undo for Goblin: 14 damage, Prone"). */
 export function undoButton(name, applied, effects) {
@@ -37,7 +38,7 @@ export function applyButton(card, ready) {
   const what = [...damage, ...effects];
   const short = [...damage, ...effects.slice(0, 1)].join(", ") + ((effects.length > 1) ? ` +${effects.length - 1}` : "");
   const button = element("button", "", { type: "button", disabled: !ready.length });
-  button.innerHTML = '<i class="fa-light fa-reply-all fa-flip-horizontal" inert></i><span></span>';
+  button.innerHTML = '<i class="fa-regular fa-reply-all fa-flip-horizontal" inert></i><span></span>';
   button.lastChild.textContent = label;
   if ( what.length ) {
     button.append(element("span", "steady-rolls-what", { textContent: ` · ${short}` }));
@@ -68,14 +69,19 @@ async function applyTo(card, ready, button) {
   const { damage, host } = card;
   const damages = damage ? engineFor(damage).damages : [];
   const failed = [];
-  for ( const { key, name, actor, options, effects } of ready ) {
+  // Every target at once (one round trip, not one each), the card drawn once after; one actor's
+  // changes in turn (two tokens of one linked actor would race on its hit points).
+  await holding(() => Promise.all(ready.map(({ key, name, actor, options, effects }) => inTurn(actor.uuid, async () => {
     const ok = await attempt(`apply to ${name}`, async () => {
-      if ( options ) await actor.applyDamage(damages, { ...options, isDelta: true, origin: damage, [MODULE_ID]: choicesOf(damage, key) });
-      for ( const effect of effects ) await applierFor(host)._applyEffectToActor(effect, actor);
+      // Its damage, then its effects, as dnd5e's trays give them (the server takes one change at a
+      // time anyway: sending them together saved nothing, measured). The actor is found again for
+      // each step, as now: a token's actor is rebuilt when it changes (its hit points since drawn).
+      if ( options ) await actorOf(key).applyDamage(damages, { ...options, isDelta: true, origin: damage, [MODULE_ID]: choicesOf(damage, key) });
+      for ( const effect of effects ) await giveEffect(host, effect, actorOf(key));
       return true;
     });
     if ( !ok ) failed.push(name);
-  }
+  }))));
   const memo = memoOf(host);
   memo.failures = failed;
   // Applied: the list folds by itself once nothing is left to give, even if it was opened or folded by hand before.
@@ -89,7 +95,8 @@ async function applyTo(card, ready, button) {
  */
 export async function undoAll(card, keys, button) {
   button.disabled = true;
-  for ( const key of keys ) await attempt("undo", () => undoFor(card, key));
+  memoOf(card.host).failures = [];
+  await holding(() => Promise.all(keys.map(key => inTurn(actorOf(key)?.uuid ?? key, () => attempt("undo", () => undoFor(card, key))))));
   card.fill();
 }
 
@@ -103,5 +110,23 @@ async function undoFor(card, key) {
   const actor = actorOf(key);
   const ids = givesEffectsTo(actor) ? card.effects.map(e => appliedEffect(actor, e, card.host)?.id).filter(Boolean) : [];
   if ( ids.length ) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
-  if ( appliesDamageTo(actorOf(key)) && appliedTo(card.record, actorOf(key)).length ) await undoDamage(card.record, actorOf(key));
+  const now = actorOf(key);
+  if ( appliesDamageTo(now) && appliedTo(card.record, now).length ) await undoDamage(card.record, now);
 }
+
+/**
+ * Give an effect as dnd5e's effects tray gives it (its _applyEffectToActor: protected, so checked:
+ * should dnd5e rename it, Apply says so once instead of failing for every target unseen).
+ */
+async function giveEffect(host, effect, actor) {
+  const applier = applierFor(host);
+  if ( typeof applier._applyEffectToActor !== "function" ) {
+    if ( !warned ) ui.notifications?.error("STEADY_ROLLS.Apply.NoEffects", { localize: true });
+    warned = true;
+    throw new Error("dnd5e's effect-application has no _applyEffectToActor");
+  }
+  return applier._applyEffectToActor(effect, actor);
+}
+
+/** Whether this client was told effects can't be given (giveEffect), once. */
+let warned = false;

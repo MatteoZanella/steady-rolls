@@ -46,6 +46,10 @@ describe("bundle", () => {
       get rendersSummaries() {
         return true;
       }
+      // dnd5e's card methods the module builds on (checked at init).
+      _prepareButtons() { return []; }
+      _prepareButtonGroups() {}
+      async _prepareContext() { return {}; }
     }
     CONFIG.ChatMessage = { documentClass: class {}, dataModels: { usage: Usage, attack: class extends Model {} } };
     CONFIG.ui = { chat: class {} };

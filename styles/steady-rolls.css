@@ -9,20 +9,21 @@
  * with `revert-layer`, which would also skip dnd5e's card rules.
  *
  * Five things a control can show, each its own way, never mixed:
- * - availability: enabled; disabled (faded, no hover, not-allowed cursor); busy (tumbling die);
- * - interaction: hover = a faint surface and the halo (--sr-hover, --sr-halo); keyboard focus = a
- *   solid outline (--sr-focus); press = a 1px nudge. Hover never shows another state;
+ * - availability: enabled; disabled (sunk to the card, muted, no hover, not-allowed cursor); busy (tumbling die);
+ * - interaction, neutral (the text's colour, never gold, which says chosen or given): hover = a
+ *   faint surface and the halo (--sr-hover, --sr-halo); keyboard focus = a solid outline
+ *   (--sr-focus); press = a 1px nudge. Hover never shows another state;
  * - selection, of a toggle (a multiplier, advantage, critical): gold. A pill or a segment: the gold
  *   pill (a gold tint, a gold outline doubled inside, its text as is); an icon: gold on a gold tint;
  * - application, of what a target gets (its amount, each effect, the target as a whole), in four
  *   states, the same words everywhere (list.mjs):
  *   waiting (its outcome not known yet): dashed, faint, or the hourglass;
  *   to apply: as is, the text colour;
- *   applied: gold (an amount's text, an effect's seal, a pill's gold pill);
+ *   applied: gold (an amount's text, an effect's ring, a pill's gold pill);
  *   nothing to apply (0; an effect left out): grey (--sr-off), faded; never gold.
  *   One attribute says it, data-steady-rolls-state (common.mjs setState): waiting, apply, applied,
  *   nothing; selection is aria-pressed (aria-checked for the advantage radios), never this, so the two families can't mix.
- *   Grey also says "doesn't count" for what is only shown (a defence a multiplier set by hand overrides).
+ *   Grey also says "doesn't count" for a defence (bypassed, by hand or by the attacker; under healing).
  *   No strikethrough for a state: screen readers don't say it, and it reads as "deleted" (only a
  *   die a reroll replaced is crossed out: it is gone from the roll, not in a state);
  * - outcome: green/red (--sr-good/--sr-bad): a save's or check's total (the DC is in its caption, so
@@ -37,7 +38,36 @@
   --sr-radius: 0.25rem;
   --sr-chip: 1.75rem;
   --sr-row: 2.25rem;
-  --sr-fill: var(--dnd5e-chat-button-background);
+  /*
+   * Surfaces, in layers (Material 3's tonal elevation): each step up a lighter surface and a softer,
+   * wider halo under it, so what sits higher reads as hovering over what is below.
+   * - 0, the card: dnd5e's paper.
+   * - 1, a block of content (a rolled roll box, which opens its breakdown; the target list, whose
+   *   rows open their details; a plain roll): --sr-fill, --sr-shadow-container, a line for its edge.
+   * - 2, an action (a roll to make, Apply, Roll for, Add, a card's buttons, Undo all, "again"):
+   *   --sr-surface-raised, --sr-shadow-raised, a hairline; the card's next step a halo stronger
+   *   (--sr-shadow-raised-2), bold.
+   * - a pill (a toggle: a multiplier, a defence, an effect, Crit): outlined, gold once on;
+   * - a badge (says something, can't be pressed: a bonus, a Crit that can't change): a small tint.
+   * Inside a block (a list's rows, a drawer) nothing adds a layer: rows are the block's. The AC
+   * shield sits on the raised surface (a token on the table). Every surface rule uses these.
+   */
+  --sr-fill: color-mix(in oklab, #ffffff 50%, transparent);
+  --sr-shadow-container: 0 1px 2px rgb(25 24 19 / 0.08), 0 2px 8px rgb(25 24 19 / 0.07);
+  --sr-surface-raised: #fffefc;
+  --sr-surface-raised-hover: #ffffff;
+  --sr-border-interactive: color-mix(in oklab, var(--color-text-primary) 20%, transparent);
+  --sr-shadow-raised: 0 1px 2px rgb(25 24 19 / 0.14), 0 2px 10px rgb(25 24 19 / 0.12);
+  --sr-shadow-raised-2: 0 1px 3px rgb(25 24 19 / 0.20), 0 4px 14px rgb(25 24 19 / 0.16);
+  .theme-dark & {
+    --sr-fill: #262a34;
+    --sr-shadow-container: 0 1px 2px rgb(0 0 0 / 0.40), 0 2px 10px rgb(0 0 0 / 0.30);
+    --sr-surface-raised: #343948;
+    --sr-surface-raised-hover: #3e4455;
+    --sr-border-interactive: #4b5163;
+    --sr-shadow-raised: 0 1px 3px rgb(0 0 0 / 0.50), 0 3px 12px rgb(0 0 0 / 0.38);
+    --sr-shadow-raised-2: 0 1px 3px rgb(0 0 0 / 0.55), 0 4px 16px rgb(0 0 0 / 0.45);
+  }
   --sr-line: var(--dnd5e-chat-button-border);
   /*
    * On: dnd5e's gold. On the light theme, where it is 2.6:1 on the parchment, the same gold darker
@@ -45,32 +75,47 @@
    */
   --sr-on: oklch(from var(--dnd5e-color-gold) 0.47 c h);
   .theme-dark & { --sr-on: var(--dnd5e-color-gold); }
-  /* Interaction: hover surface and halo, keyboard focus outline; selection: a gold-tinted surface. */
+  /*
+   * Interaction, neutral (gold says chosen or given): hover surface and halo, keyboard focus
+   * outline in the text's colour; selection: a gold-tinted surface.
+   */
   --sr-hover: color-mix(in oklab, var(--color-text-primary) 7%, transparent);
-  --sr-halo: color-mix(in oklab, var(--sr-on) 45%, transparent);
-  --sr-focus: var(--sr-on);
+  --sr-halo: color-mix(in oklab, var(--color-text-primary) 30%, transparent);
+  --sr-focus: var(--color-text-primary);
+  /* A roll box hovered: its well a step lighter (it is the button). */
+  --sr-row-hover: color-mix(in oklab, var(--color-text-primary) 6%, var(--sr-fill));
+  /* A quiet tint for data set apart (a formula's badge, a pill with nothing to apply). */
+  --sr-tint: color-mix(in oklab, var(--color-text-primary) 8%, transparent);
+  /* Deleting (a trash): the red, as a halo. */
+  --sr-bad-halo: color-mix(in oklab, var(--sr-bad) 55%, transparent);
   --sr-selected: color-mix(in oklab, var(--sr-on) 16%, transparent);
   --sr-selected-hover: color-mix(in oklab, var(--sr-on) 24%, transparent);
   /*
-   * The card's next step (Apply, a damage still to roll): solid ink, the paper's colour on it, the
-   * one filled button of a card, in both themes (gold means chosen or done, not "next"). A tint of
-   * ink read as no button at all on the light parchment. Disabled (Apply waiting for its damage):
-   * the faint tint, as a button that can't be pressed yet.
+   * Primary: the step that moves a card on for this user (a roll to make, Apply), one per card, one
+   * look in every card and both themes: elevated one level up (--sr-shadow-raised-2), and a strong
+   * outline in the text's colour (1.5px), bold: elevation sets actions apart from content, the
+   * outline sets the next step apart from the other actions. Neutral: gold means chosen or given,
+   * amber needs attention. Never a solid fill (a slab on the light parchment, a glare on the dark).
+   * Disabled (Apply waiting for its damage): sunk to the card, the line of any box, muted.
    */
-  --sr-primary: color-mix(in oklab, var(--color-text-primary) 86%, var(--sr-paper));
-  --sr-primary-hover: var(--color-text-primary);
-  --sr-primary-text: var(--sr-paper);
-  --sr-primary-off: color-mix(in oklab, var(--color-text-primary) 10%, transparent);
+  --sr-primary-line: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
+  --sr-primary-width: 1.5px;
+  --sr-primary: var(--sr-surface-raised);
+  --sr-primary-hover: var(--sr-surface-raised-hover);
   /* A pill's avatar, in another's pill and a folded list's alike. */
   --sr-avatar-pill: 1.375rem;
   /* Needs attention: amber, darker on light. */
   --sr-warn: color-mix(in oklab, #c9a227 60%, var(--color-text-primary));
-  /* Something failed to happen (not an outcome of the game): Foundry's error colour, toned like --sr-bad. */
+  /* Something failed to happen (not an outcome of the game): the outcomes' red. */
   --sr-error: var(--sr-bad);
   .theme-dark & { --sr-warn: #c9a227; }
-  /* Outcomes and meta toned toward the text: Foundry's green is 2.1:1 on light, its red 2.6:1 on dark, its secondary text 3.4:1 on dark. */
-  --sr-good: color-mix(in oklab, var(--color-level-success) 60%, var(--color-text-primary));
-  --sr-bad: var(--color-level-error);
+  /*
+   * Outcomes: a green and a red of one lightness per theme, at least 4.5:1 on every surface they sit
+   * on (card, well, raised). Dark: lighter and calmer (a saturated red halos on a dark ground).
+   * Light: #206f33 4.7-5.9:1, #b32322 5.0-6.3:1; dark: #6dd17f 6.3-8.9:1, #f28885 4.9-7.0:1.
+   */
+  --sr-good: oklch(0.48 0.12 148);
+  --sr-bad: oklch(0.5 0.18 27);
   --sr-muted: color-mix(in oklab, var(--color-text-secondary) 75%, var(--color-text-primary));
   /* Off (left out, not given): its own token, the same grey for now, to tune apart from secondary text. */
   --sr-off: var(--sr-muted);
@@ -81,13 +126,20 @@
   --sr-die: color-mix(in oklab, var(--dnd5e-chat-color-die) 45%, var(--color-text-primary));
   --sr-die-number: var(--color-text-light-0);
   .theme-dark & {
-    --sr-good: var(--color-level-success);
-    --sr-bad: color-mix(in oklab, var(--color-level-error) 55%, var(--color-text-primary));
+    --sr-good: oklch(0.78 0.15 148);
+    --sr-bad: oklch(0.74 0.13 22);
     --sr-die: color-mix(in oklab, var(--dnd5e-chat-color-die) 50%, var(--color-text-primary));
     --sr-die-number: var(--dnd5e-color-black);
   }
   /* The card's paper, for icons knocked out of a filled chip. */
   --sr-paper: var(--dnd5e-color-parchment);
+  /* Damage types' lightness and chroma (their hues: common.mjs typeStyle): darker on the parchment, lighter and calmer on the dark. */
+  --sr-dmg-l: 0.52;
+  --sr-dmg-c: 0.15;
+  .theme-dark & {
+    --sr-dmg-l: 0.76;
+    --sr-dmg-c: 0.14;
+  }
   .theme-dark & { --sr-paper: var(--dnd5e-color-blue-gray-1); }
 
   /*
@@ -99,10 +151,11 @@
     background: var(--sr-fill);
     border: 1px solid var(--sr-line);
     border-radius: var(--sr-radius);
+    box-shadow: var(--sr-shadow-container);
     margin-block-start: 0.25rem;
     transition: background-color 120ms, border-color 120ms;
     &:not(.secret-roll):hover {
-      background: color-mix(in oklab, var(--color-text-primary) 7%, var(--sr-fill));
+      background: var(--sr-row-hover);
       border-color: var(--sr-muted);
     }
     .dice-formula {
@@ -229,7 +282,7 @@
     > .pill:not(:last-child)::after { content: "\00a0· "; }
   }
   /* dnd5e's lead icons: the caption names the section. */
-  section.icon-row > i:is(.fa-tag, .fa-circle-play, .fa-toolbox) { display: none; }
+  section.icon-row > i.fa-tag, [data-steady-rolls-row] > i { display: none; }
 
   /* What a section is, then its context, muted; trailing controls at the end. Never wraps. */
   /*
@@ -472,6 +525,7 @@
     background: var(--sr-fill);
     border: 1px solid var(--sr-line);
     border-radius: var(--sr-radius);
+    box-shadow: var(--sr-shadow-container);
     box-sizing: border-box;
     container: steady-rolls-roll / inline-size;
     gap: 0.25rem;
@@ -486,21 +540,42 @@
      */
     transition: background-color 120ms, border-color 120ms;
     &:hover:has(> .steady-rolls-bar > button.dice-roll:not(:disabled)):not(.steady-rolls-outcome *):not(:has(.steady-rolls-mode:hover, > .roll-breakdown:hover, > .steady-rolls-caption > i:hover)) {
-      background: color-mix(in oklab, var(--color-text-primary) 7%, var(--sr-fill));
+      background: var(--sr-row-hover);
       border-color: var(--sr-muted);
     }
     &:has(> .steady-rolls-bar > button.dice-roll:focus-visible) {
       outline: 2px solid var(--sr-focus);
       outline-offset: 2px;
     }
-    /* dnd5e's delete button of a roll (Shift held), at the start, above the overlay. */
+    /*
+     * dnd5e's delete button of a roll (Shift held; moved into its box, steady-rolls.mjs leadDelete):
+     * over the box's leading icon (its caption's, or its tag), in its slot, a red trash with a red
+     * halo, above the roll's overlay: it deletes the roll.
+     */
     > .message-delete {
-      inset-block: 0;
-      inset-inline-start: 0;
+      align-items: center;
+      block-size: var(--sr-row);
+      color: var(--sr-bad);
+      inline-size: 2rem;
+      inset-block-start: 0;
+      inset-inline-start: 0.125rem;
+      justify-content: center;
       position: absolute;
       z-index: 2;
+      > i {
+        background: var(--sr-paper);
+        block-size: 1.5rem;
+        border-radius: 50%;
+        box-shadow: 0 0 0 2px var(--sr-bad-halo);
+        display: grid;
+        font-size: var(--font-size-12);
+        inline-size: 1.5rem;
+        place-items: center;
+      }
     }
   }
+  /* In a target's row, the avatar's trash stands for it (list.mjs); in a line of text, out of place. */
+  :is(.steady-rolls-outcome, .supplement) .message-delete { display: none !important; }
   /*
    * Narrow for its text (Foundry's font size up, the sidebar the same width): a damage's roll goes
    * under its controls, still at the end (a d20 roll's bar is a grid: its columns shrink instead).
@@ -642,73 +717,86 @@
     &:is(span) { color: var(--sr-on); }
   }
   /*
-   * A roll still to make (the card's damage), where it will show, drawn as its row will be: its
-   * tag's icon in the lead slot, what to do; at the end, its types' icons and a die where the total
-   * goes. Nothing on the card goes on without it (Apply waits for it): a primary button, the
-   * stronger neutral fill of Apply.
+   * A roll still to make (roll-call.hbs: the card's damage or healing, a prompt's check or save), as
+   * the roll box it will become: a d20 test's caption, a damage's tag and types; where the total will
+   * land, the call: its die and "Roll", as large as a total. The box is the button (the call's ::after
+   * covers it), a primary action: the strong outline. For who can't make it, waiting: dashed, no
+   * tint, an hourglass in the total's place.
    */
-  .steady-rolls-pending {
-    margin-block-start: 0.25rem;
-    > button {
-      --button-background-color: var(--sr-primary);
-      --button-border-color: var(--sr-primary);
-      --button-hover-background-color: var(--sr-primary-hover);
-      --button-hover-border-color: var(--sr-primary-hover);
-      --button-text-color: var(--sr-primary-text);
-      --button-hover-text-color: var(--sr-primary-text);
-      color: var(--sr-primary-text);
-      block-size: auto;
-      /* Its types' icons on ink: toward the paper, not the text. */
-      .steady-rolls-type { --icon-fill: color-mix(in oklab, var(--sr-type) 35%, var(--sr-primary-text)); }
-      &:disabled {
-        --button-background-color: var(--sr-primary-off);
-        --button-border-color: var(--sr-line);
-        --button-text-color: var(--sr-muted);
-        color: var(--sr-muted);
-        .steady-rolls-type { --icon-fill: color-mix(in oklab, var(--sr-type) 30%, var(--sr-muted)); }
-      }
-      border-radius: var(--sr-radius);
-      box-shadow: none;
-      font-family: var(--dnd5e-font-roboto-condensed);
-      font-size: var(--font-size-13);
-      font-weight: bold;
-      gap: 0.5rem;
-      inline-size: 100%;
-      justify-content: flex-start;
-      min-block-size: var(--sr-row);
-      padding-inline: 0.5rem;
-      text-transform: none;
-      > i {
-        flex: none;
-        font-size: var(--font-size-13);
-        margin: 0;
-        text-align: center;
-      }
-      > i:first-child { inline-size: 1.5rem; }
-      > .steady-rolls-pending-text {
-        min-inline-size: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      > .steady-rolls-types {
-        margin-inline-start: auto;
-        order: 1;
-      }
-      /* Where the total goes: a die, as tall as a total. */
-      > .steady-rolls-pending-die {
-        order: 2;
-        font-size: var(--font-size-16);
-        min-inline-size: 2ch;
-      }
+  .steady-rolls-pending { margin-block-start: 0.25rem; }
+  .icon-row.steady-rolls-todo {
+    background: var(--sr-primary);
+    border: var(--sr-primary-width) solid var(--sr-primary-line);
+    box-shadow: var(--sr-shadow-raised-2);
+    cursor: var(--cursor-pointer, pointer);
+    &:hover:has(> .steady-rolls-bar > button.steady-rolls-call:not(:disabled)) { background: var(--sr-primary-hover); }
+    &:has(button.steady-rolls-call:focus-visible) {
+      outline: 2px solid var(--sr-focus);
+      outline-offset: 2px;
     }
+    &:has(button.steady-rolls-call:disabled) { cursor: progress; }
+    &[data-steady-rolls-state=waiting] {
+      background: none;
+      border: 1px dashed var(--sr-line);
+      box-shadow: none;
+      cursor: default;
+    }
+    /* A later step (a damage before its attack): any box's line and fill, the call bold still; hovered as a roll. */
+    &[data-steady-rolls-later]:not([data-steady-rolls-state=waiting]) {
+      border: 1px solid var(--sr-border-interactive);
+      box-shadow: var(--sr-shadow-raised);
+      &:hover { background: var(--sr-surface-raised-hover); }
+    }
+    > .steady-rolls-bar {
+      justify-content: flex-end;
+      min-block-size: var(--sr-row);
+    }
+    /* A d20 test's: the call in the middle, where its total lands (over the bar's grid, below). */
+    &[data-steady-rolls-d20] > .steady-rolls-bar > .steady-rolls-call:not(#sr-none) {
+      grid-column: 1 / -1;
+      justify-self: center;
+    }
+    > .steady-rolls-bar > .steady-rolls-types { order: 0; }
+  }
+  .steady-rolls-call {
+    --button-background-color: transparent;
+    --button-hover-background-color: transparent;
+    --button-border-color: transparent;
+    --button-hover-border-color: transparent;
+    --button-text-color: var(--color-text-primary);
+    --button-hover-text-color: var(--color-text-primary);
+    align-items: center;
+    block-size: auto;
+    box-shadow: none;
+    color: var(--color-text-primary);
+    display: inline-flex;
+    flex: none;
+    font-family: var(--dnd5e-font-roboto-condensed);
+    font-size: var(--font-size-16);
+    font-weight: bold;
+    gap: 0.375rem;
+    inline-size: auto;
+    line-height: 1;
+    min-block-size: var(--sr-chip);
+    order: 1;
+    padding: 0;
+    position: static;
+    text-transform: none;
+    > i { font-size: var(--font-size-18); }
+    &:is(button)::after {
+      content: "";
+      inset: 0;
+      position: absolute;
+    }
+    /* Waiting: the hourglass alone, muted, at a total's size. */
+    &:is(span) { color: var(--sr-muted); }
   }
   /*
    * Advantage: one radio group, its two arrows either side of the total, the unselected one shown
    * only while the row is hovered or focused (on touch, always): the selected one stays.
    */
   /* Modes by a total (advantage arrows, a damage's critical): small glyphs (a filled one weighs more than a caret); their hit area stays a chip. */
-  :is(.steady-rolls-segmented > .steady-rolls-mode, .steady-rolls-mode:is([data-side], .critical)) > i { font-size: 0.7em; }
+  :is(.steady-rolls-segmented > .steady-rolls-mode, .steady-rolls-mode[data-side]) > i { font-size: 0.7em; }
   .steady-rolls-segmented {
     display: inline-flex;
     flex: none;
@@ -850,14 +938,51 @@
    * A damage's critical: its mode, by its total as advantage is by a d20's (before its types), shown
    * as the arrows are: on once critical, on hover otherwise.
    */
-  .steady-rolls-bar:has(> .critical) > button.dice-roll { margin-inline-start: 0; }
-  .steady-rolls-bar > .critical {
+  .steady-rolls-bar:has(> .steady-rolls-mode.critical) > button.dice-roll { margin-inline-start: 0; }
+  /*
+   * "Crit" in words, by the total (clearer than a symbol). Who can switch it: a pill (a toggle, as
+   * every toggle): off, outlined and muted, shown on hover; on, the gold pill. Who can't: a badge
+   * (it says something, can't be pressed): small radius, gold tint, no outline. Bold capitals, 12px.
+   */
+  .steady-rolls-bar > .steady-rolls-mode.critical {
+    align-items: center;
+    background-clip: border-box;
+    block-size: 1.375rem;
+    border: 1px solid var(--sr-border-interactive);
+    border-radius: 0.6875rem;
+    color: var(--sr-muted);
+    font-family: var(--dnd5e-font-roboto-condensed);
+    font-size: var(--font-size-12);
+    font-weight: bold;
+    inline-size: auto;
+    letter-spacing: 0.05em;
     margin-inline-start: auto;
+    min-inline-size: 0;
     order: 2;
+    padding: 0 0.5rem;
+    text-transform: uppercase;
     &[aria-pressed="false"] { opacity: 0; }
+    &:is(button):not(:disabled, [aria-disabled="true"]):hover {
+      background-color: var(--sr-hover);
+      color: var(--color-text-primary);
+      outline: none;
+    }
+    &[aria-pressed="true"]:not(#sr-none) {
+      background-color: var(--sr-selected);
+      border-color: var(--sr-on);
+      box-shadow: inset 0 0 0 1px var(--sr-on);
+      color: var(--color-text-primary);
+      &:hover { background-color: var(--sr-selected-hover); }
+    }
+    &:is(span) {
+      background-color: var(--sr-selected);
+      border: none;
+      border-radius: 0.25rem;
+      color: var(--sr-on);
+    }
   }
-  .steady-rolls-roll:is(:hover, :has(:focus-visible)) .steady-rolls-bar > .critical { opacity: 1; }
-  @media (hover: none) { .steady-rolls-bar > .critical { opacity: 1; } }
+  .steady-rolls-roll:is(:hover, :has(:focus-visible)) .steady-rolls-bar > .steady-rolls-mode.critical { opacity: 1; }
+  @media (hover: none) { .steady-rolls-bar > .steady-rolls-mode.critical { opacity: 1; } }
   /* A death save's tally where controls go: three successes, then three failures, filled as counted. */
   .steady-rolls-pips {
     display: flex;
@@ -882,7 +1007,7 @@
       border-color: var(--sr-bad);
     }
   }
-  /* Quiet buttons: add or remove a target, undo, a save's Roll. No fill, a line on hover. */
+  /* Quiet buttons: icons (a target's chevron, undo or trash; Undo all's words): no fill; hovered, the halo. */
   .steady-rolls-quiet {
     --button-border-color: transparent;
     --button-hover-border-color: transparent;
@@ -917,15 +1042,15 @@
     box-shadow: none;
   }
   :where(:is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button,
-    section.icon-row:has(> i:is(.fa-circle-play, .fa-toolbox)) button:not([data-steady-rolls-again])):not(:disabled):hover {
-    /* Secondary hovered: a stronger tint than a row's, its line the text's. */
-    --button-hover-background-color: color-mix(in oklab, var(--color-text-primary) 14%, transparent);
+    [data-steady-rolls-row] button:not([data-steady-rolls-again])):not(:disabled):hover {
+    /* Secondary hovered: the raised surface one step up, its line the text's, still raised. */
+    --button-hover-background-color: var(--sr-surface-raised-hover);
     --button-hover-border-color: var(--color-text-primary);
-    box-shadow: none;
+    box-shadow: var(--sr-shadow-raised);
   }
   :where(.steady-rolls-quiet, .steady-rolls-amount, .steady-rolls-effect, .steady-rolls-effect-stack, .steady-rolls-source,
     .multiplier-button, button[data-steady-rolls-again], .steady-rolls-apply > button,
-    :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button, section.icon-row:has(> i:is(.fa-circle-play, .fa-toolbox)) button) {
+    :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button, [data-steady-rolls-row] button) {
     transition: background-color 120ms, border-color 120ms, box-shadow 120ms, color 120ms;
     &:is(button):not(:disabled, [aria-disabled="true"]):active { translate: 0 1px; }
   }
@@ -979,9 +1104,18 @@
       position: static;
     }
     /* A natural 20 or 1 colours its die, on every roll (dnd5e: the kept die by critical and fumble, which follow the roll's thresholds). */
-    &[data-steady-rolls-natural="max"] > i, [data-steady-rolls-natural="max"] > i { color: var(--sr-good); }
-    &[data-steady-rolls-natural="min"] > i, [data-steady-rolls-natural="min"] > i { color: var(--sr-bad); }
+    /* ... and glows in it, still: readable on both themes (a soft halo, not a flash). */
+    &[data-steady-rolls-natural="max"] > i, [data-steady-rolls-natural="max"] > i {
+      color: var(--sr-good);
+      filter: drop-shadow(0 0 0.2em color-mix(in oklab, var(--sr-good) 70%, transparent));
+    }
+    &[data-steady-rolls-natural="min"] > i, [data-steady-rolls-natural="min"] > i {
+      color: var(--sr-bad);
+      filter: drop-shadow(0 0 0.2em color-mix(in oklab, var(--sr-bad) 70%, transparent));
+    }
+    /* Its number over the glow (the filter makes the die a layer of its own). */
     .roll {
+      z-index: 1;
       color: var(--sr-die-number);
       font-family: var(--dnd5e-font-roboto-condensed);
       font-size: var(--font-size-12);
@@ -993,6 +1127,45 @@
       text-box: trim-both cap alphabetic;
     }
   }
+  /*
+   * A damage's or healing's name after its tag, as a caption's name (it says what the row is, in the
+   * gap a lone icon left). A badge (a roll's bonus by its name): a small tint, tabular, no outline:
+   * it says something, it can't be pressed (a pill can).
+   */
+  .steady-rolls-tag-text {
+    /* As a caption's name ("Attack"): condensed, bold, muted, after the lead icon's slot and the same 0.5rem (the row's 0.25rem gap and this). */
+    align-items: center;
+    color: var(--sr-muted);
+    display: inline-flex;
+    flex: 0 1 auto; /* It gives way to the types and the call. */
+    font-family: var(--dnd5e-font-roboto-condensed);
+    font-size: var(--font-size-13);
+    font-weight: bold;
+    gap: 0.375rem;
+    margin-inline-start: 0.25rem;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .steady-rolls-badge {
+    min-inline-size: 0;
+    white-space: nowrap;
+    background: var(--sr-tint);
+    border-radius: 0.1875rem;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-12);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    padding: 0.0625rem 0.3125rem;
+    text-overflow: ellipsis;
+  }
+  .steady-rolls-caption > .steady-rolls-badge {
+    flex: none;
+    font-weight: normal;
+    margin-inline-start: 0.375rem;
+  }
+  /* A save card's list caption says what a success takes ("Half Damage"): the damage's own "On Save" line goes. */
+  .message-content:has(> .steady-rolls-save-roll, > .steady-rolls-targets[data-steady-rolls-saves]) .steady-rolls-on-save { display: none; }
   /* Damage and healing: an icon per type, as light as the text, a little toward its colour; named in its tooltip. */
   .steady-rolls-types {
     align-items: center;
@@ -1003,7 +1176,8 @@
     z-index: 1;
   }
   .steady-rolls-type {
-    --icon-fill: color-mix(in oklab, var(--sr-type) 30%, var(--color-text-primary));
+    /* Its type's colour (common.mjs typeStyle: a hue at the theme's lightness and chroma; healing, dnd5e's toward the text). */
+    --icon-fill: var(--sr-type, var(--color-text-primary));
     --icon-size: 1.25rem;
     display: flex;
   }
@@ -1063,6 +1237,7 @@
     background: var(--sr-fill);
     border: 1px solid var(--sr-line);
     border-radius: var(--sr-radius);
+    box-shadow: var(--sr-shadow-container);
     container: steady-rolls-targets / inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1074,13 +1249,31 @@
     > .steady-rolls-caption:has(+ .steady-rolls-target) { border-block-end: 1px solid var(--sr-line); }
     > .steady-rolls-empty { padding-block: 0.25rem 0.5rem; }
   }
-  /* Narrow for its text: each row on two lines, who in full width, then its outcome and amount. */
+  /*
+   * Open (not folded), the list is one table: [who and name][outcome][effects][amount], every row a
+   * subgrid of it, so each column lines up across rows: outcomes on one axis, effects ending on one
+   * edge, amounts right-aligned in one column (1 or 2 digits alike). The name takes what is left,
+   * the outcome right after it: no gap in the middle of a roomy row.
+   */
+  .steady-rolls-targets:not([data-steady-rolls-folded]) {
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    > .steady-rolls-target {
+      grid-template-columns: subgrid;
+      > .steady-rolls-outcome { grid-area: 1 / 2; }
+      > .steady-rolls-end { display: contents; }
+      > .steady-rolls-end > .steady-rolls-marks { grid-area: 1 / 3; justify-self: end; }
+      > .steady-rolls-end > .steady-rolls-takes { grid-area: 1 / 4; justify-self: end; padding-inline-start: 0.375rem; }
+      > .steady-rolls-drawer { grid-column: 1 / -1; }
+    }
+  }
+  /* Narrow for its text: each row on two lines, who in full width, then its outcome, effects and amount. */
   @container steady-rolls-targets (max-width: 16em) {
-    .steady-rolls-target {
+    .steady-rolls-targets:not([data-steady-rolls-folded]) > .steady-rolls-target {
       padding-block: 0.25rem;
       > :is(.steady-rolls-who, .steady-rolls-name) { grid-column: 1 / -1; }
       > .steady-rolls-outcome { grid-area: 2 / 2; }
-      > .steady-rolls-end { grid-area: 2 / 3; }
+      > .steady-rolls-end > .steady-rolls-marks { grid-area: 2 / 3; }
+      > .steady-rolls-end > .steady-rolls-takes { grid-area: 2 / 4; }
       > .steady-rolls-drawer { grid-row: 3; }
     }
   }
@@ -1129,10 +1322,10 @@
     }
     > .steady-rolls-drawer { grid-row: 2; }
     /*
-     * A save still to roll, for who may roll it: the whole row is its Roll button (but the avatar's
-     * remove, above it), hovered and focused as a whole. Its die sits where its total will be, the
-     * row's middle (three columns, the outer two equal: its word after it doesn't move it); clicked,
-     * the die tumbles there, and the total takes its place.
+     * A save still to roll, for who may roll it: the call of a roll to make (roll-call.hbs), compact,
+     * where its total will be: a chip with the primary outline, its die and "Roll". The whole row is
+     * its button (but the avatar's remove, above it), hovered and focused as a whole; clicked, the die
+     * tumbles there, and the total takes its place.
      */
     &:has(.steady-rolls-save) {
       cursor: var(--cursor-pointer, pointer);
@@ -1140,47 +1333,46 @@
       > .steady-rolls-who { pointer-events: none; }
       > .steady-rolls-who > button { pointer-events: auto; }
       .steady-rolls-save {
+        --button-background-color: var(--sr-primary);
+        --button-hover-background-color: var(--sr-primary);
+        --button-border-color: var(--sr-primary-line);
+        --button-hover-border-color: var(--sr-primary-line);
+        --button-text-color: var(--color-text-primary);
+        --button-hover-text-color: var(--color-text-primary);
         align-items: center;
-        column-gap: 0.25rem;
-        display: grid;
-        grid-template-columns: 1fr auto 1fr;
-        &::before { content: ""; }
-        > i { font-size: 0.75rem; }
-        > span { justify-self: start; }
-        /* Clicked: the die its save shows while rolling, where its total will be (a total's size, tumbling). */
-        &[aria-busy] > i {
-          animation: steady-rolls-tumble 1.2s linear infinite;
-          color: var(--color-text-primary);
-          font-size: 0.75rem;
-        }
-        --button-border-color: transparent;
-        --button-hover-border-color: transparent;
-        position: static; /* Its overlay is the row's (Foundry's buttons are relative). */
-        color: var(--sr-muted);
+        block-size: var(--sr-chip);
+        border-radius: calc(var(--sr-chip) / 2);
+        border-width: var(--sr-primary-width);
+        box-shadow: var(--sr-shadow-raised-2);
+        color: var(--color-text-primary);
+        display: inline-flex;
+        font-family: var(--dnd5e-font-roboto-condensed);
+        font-size: var(--font-size-13);
         font-weight: bold;
+        gap: 0.3125rem;
+        inline-size: auto;
+        padding: 0 0.625rem;
+        position: static; /* Its overlay is the row's (Foundry's buttons are relative). */
+        text-transform: none;
+        > i { font-size: 0.875rem; }
+        /* Clicked: the die tumbles. */
+        &[aria-busy] > i { animation: steady-rolls-tumble 1.2s linear infinite; }
         &:focus-visible { outline: none; }
-        /* The row shows the hover, not its words. */
-        &:hover {
-          background-color: transparent;
-          box-shadow: none;
-        }
+        &:hover { box-shadow: var(--sr-shadow-raised-2); }
         &::after {
           content: "";
           inset: 0;
           position: absolute;
         }
       }
-      &:has(.steady-rolls-save:hover) {
-        background: var(--sr-hover);
-        .steady-rolls-save { color: var(--color-text-primary); }
-      }
+      &:has(.steady-rolls-save:hover) .steady-rolls-save { --button-background-color: var(--sr-primary-hover); background-color: var(--sr-primary-hover); }
       &:has(.steady-rolls-save:focus-visible) {
         outline: 2px solid var(--sr-focus);
         outline-offset: -2px;
       }
     }
   }
-  /* The token; for who may change the targets, its remove button on top of it, while the row is hovered or focused. */
+  /* The token, its one control on top of it (below: the chevron on hover; Shift held, undo or the trash). */
   .steady-rolls-who {
     display: grid;
     place-items: center;
@@ -1247,8 +1439,6 @@
       --icon-fill: var(--sr-bad);
       border-color: var(--sr-bad);
     }
-    /* Not counted (a multiplier set by hand): grey, faded. */
-    &.off { opacity: 0.4; }
   }
   /* What happened: hit or miss with armor class, or the save; right-aligned, a column of its own. */
   .steady-rolls-outcome {
@@ -1258,8 +1448,6 @@
     font-size: var(--font-size-12);
     gap: 0.25em;
     justify-content: flex-end;
-    .good { color: var(--sr-good); }
-    .bad { color: var(--sr-bad); }
     /* A save: dnd5e's summary reduced to its button (its name and icon are the row's), total 13px. */
     > .card-summary {
       border: none;
@@ -1269,6 +1457,7 @@
     .steady-rolls-roll {
       background: none;
       border: none;
+      box-shadow: none;
       container-type: normal; /* Sized by its content here: no containment. */
       min-block-size: 0;
       padding: 0;
@@ -1318,10 +1507,10 @@
     .supplement { display: none; }
   }
   /*
-   * The target's AC, a property of the target, not a roll: a solid neutral shield, just larger than
-   * its number, the number carved out (the card's paper), bold, as large as a save's total in the
-   * list. Hit or miss is in its tooltip, the amount (0 on a miss), the effects (left out) and
-   * the attack's total when all targets agree.
+   * The target's AC, a property of the target, not a roll: a shield on the raised surface (a token
+   * on the table), outlined by the interactive line, just larger than its number; the number bold,
+   * as large as a save's total in the list, in the text colour, green or red by the attack's outcome
+   * as a save's total is (hit, miss; its tooltip says it in words).
    */
   .steady-rolls-ac {
     display: inline-grid;
@@ -1329,12 +1518,17 @@
     place-items: center;
     > * { grid-area: 1 / 1; }
     > i {
-      color: var(--sr-muted);
-      font-size: 1.5rem;
+      color: var(--sr-surface-raised);
+      filter: drop-shadow(0 0 0.5px var(--sr-border-interactive)) drop-shadow(0 0 0.5px var(--sr-border-interactive));
+      font-size: 1.625rem;
     }
     /* The number's line box trimmed to its digits, so it is centred on them, a little above the shield's middle (its point). */
     > span {
-      color: var(--sr-paper);
+      color: var(--color-text-primary);
+      position: relative; /* Over the shield, whose filter makes it a layer of its own. */
+      z-index: 1;
+      .steady-rolls-target:is([data-outcome=hit], [data-outcome=crit]) & { color: var(--sr-good); }
+      .steady-rolls-target:is([data-outcome=miss], [data-outcome=fumble]) & { color: var(--sr-bad); }
       font-family: var(--dnd5e-font-roboto-condensed);
       font-size: var(--font-size-16);
       font-variant-numeric: tabular-nums;
@@ -1379,18 +1573,30 @@
     }
     &:not(:disabled):hover {
       box-shadow: none;
-      > :is(i:first-child, .steady-rolls-ac-mark) { color: var(--color-text-primary); }
+      > i:first-child { color: var(--sr-surface-raised-hover); }
+      > .steady-rolls-ac-mark { color: var(--color-text-primary); }
     }
   }
   .steady-rolls-target:hover .steady-rolls-ac-refresh {
     --sr-row-bg: linear-gradient(var(--sr-hover), var(--sr-hover)), linear-gradient(var(--sr-fill), var(--sr-fill)), var(--sr-paper);
   }
   /* What a target takes: [multiplier][amount], the amount's right edge the same on every row. */
+  /*
+   * What a target takes, at the end of its row: room for the card's rolled damage's digits
+   * (--sr-amount-digits, list.mjs fill: 2 at least), at the amounts' size, every digit as wide
+   * (tabular): a row still waiting for its save keeps the room its amount will take, so what is
+   * before it (a Roll, an outcome) is where it will stay.
+   */
   .steady-rolls-takes {
     align-items: center;
     display: flex;
+    font-family: var(--dnd5e-font-roboto-condensed);
+    font-size: var(--font-size-16);
+    font-variant-numeric: tabular-nums;
+    font-weight: bold;
     gap: 0.25em;
     justify-content: flex-end;
+    min-inline-size: calc(var(--sr-amount-digits, 2) * 1ch + 0.25rem);
   }
   /*
    * An amount, in its state (the four states), no box: to apply, the text colour; applied, gold;
@@ -1412,7 +1618,7 @@
     inline-size: auto;
     justify-content: flex-end;
     line-height: 1;
-    min-inline-size: 2ch;
+    min-inline-size: calc(var(--sr-amount-digits, 2) * 1ch + 0.5rem);
     padding: 0 0.25rem;
     white-space: nowrap;
     /* Its digits, not its hover surface, on the right edge of every total (a roll's, a save's). */
@@ -1440,17 +1646,15 @@
     margin-inline-end: 0.25em;
     opacity: 0.75;
   }
-  /* A multiplier set by hand, by its amount: a selection, the gold pill, small (one line of outline at its size). */
-  .steady-rolls-set {
-    background: var(--sr-selected);
-    border: 1px solid var(--sr-on);
-    border-radius: calc(var(--sr-chip) / 2);
-    color: var(--color-text-primary);
-    font-family: var(--dnd5e-font-roboto-condensed);
-    font-size: var(--font-size-12);
-    font-weight: bold;
-    line-height: 1.2;
-    padding: 0 0.375em;
+  /*
+   * An amount whose multiplier was set by hand (amounts.mjs amountCell): a dotted underline right
+   * under its digits, in its own colour, the multiplier in its tooltip. A cue, not a second number:
+   * the amount stays the one thing in its column.
+   */
+  .steady-rolls-amount[data-steady-rolls-set] {
+    text-decoration: underline dotted 1.5px;
+    text-decoration-skip-ink: none;
+    text-underline-offset: 0.2em;
   }
   .steady-rolls-mark {
     color: var(--sr-muted);
@@ -1458,21 +1662,29 @@
     &.steady-rolls-changed { color: var(--sr-warn); }
   }
   /*
-   * An effect's face (list.mjs effectFace), the same wherever it shows: its image (--sr-fx, about
-   * the damage number's size) in a circle a little larger, the same in every state, so nothing
-   * moves or grows between them. Given: a gold seal fills that circle, a ring with small teeth
-   * (told apart from an image's own round border), a gap of the paper between it and the image.
-   * Left out (nothing to apply): grey and faded; waiting: faint. Its holder (a toggle, a stack, a
-   * pill) gives it its state and adds only its own frame.
+   * An effect's face (effects.mjs effectFace), the same wherever it shows: its image (--sr-fx, a
+   * little larger than the damage number) on a disc of the next surface up (raised), exactly as
+   * large: an image with its own ground hides it, one with a transparent ground (a grab, a glyph)
+   * sits on it, on either theme. The same size in every state, so nothing moves. Given: a gold ring
+   * out of it, a gap of the card between them (it reads as a mark on any image, not as the image's
+   * own border). Left out (nothing to apply): grey and faded; waiting: faint, a dashed ring. Its
+   * holder (a toggle, a stack, a pill) adds no frame of its own.
    */
   .steady-rolls-fx {
-    --sr-fx: 1.125rem;
-    block-size: calc(var(--sr-fx) + 0.375rem);
+    --sr-fx: 1.375rem;
+    /*
+     * The disc: dark, the next surface up; light, a mid-tone instead, since dnd5e's condition icons
+     * are white glyphs on nothing, lost on the light theme's white raised surface.
+     */
+    --sr-fx-disc: color-mix(in oklab, var(--color-text-primary) 55%, var(--sr-paper));
+    .theme-dark & { --sr-fx-disc: var(--sr-surface-raised); }
+    --sr-fx-gap: var(--sr-paper);
+    background: var(--sr-fx-disc);
+    block-size: var(--sr-fx);
     border-radius: 50%;
     display: grid;
     flex: none;
-    inline-size: calc(var(--sr-fx) + 0.375rem);
-    isolation: isolate;
+    inline-size: var(--sr-fx);
     place-items: center;
     position: relative;
     > img {
@@ -1483,36 +1695,31 @@
       flex: none;
       inline-size: var(--sr-fx);
       object-fit: cover;
-      position: relative;
     }
-    &[data-steady-rolls-state=applied] {
-      &::before {
-        background: var(--sr-on);
-        clip-path: polygon(50.0% 0.0%, 56.1% 3.9%, 62.9% 1.7%, 67.8% 7.0%, 75.0% 6.7%, 78.3% 13.1%, 85.4% 14.6%, 86.9% 21.7%, 93.3% 25.0%, 93.0% 32.2%, 98.3% 37.1%, 96.1% 43.9%,
-      100.0% 50.0%, 96.1% 56.1%, 98.3% 62.9%, 93.0% 67.8%, 93.3% 75.0%, 86.9% 78.3%, 85.4% 85.4%, 78.3% 86.9%, 75.0% 93.3%, 67.8% 93.0%, 62.9% 98.3%, 56.1% 96.1%,
-      50.0% 100.0%, 43.9% 96.1%, 37.1% 98.3%, 32.2% 93.0%, 25.0% 93.3%, 21.7% 86.9%, 14.6% 85.4%, 13.1% 78.3%, 6.7% 75.0%, 7.0% 67.8%, 1.7% 62.9%, 3.9% 56.1%,
-      0.0% 50.0%, 3.9% 43.9%, 1.7% 37.1%, 7.0% 32.2%, 6.7% 25.0%, 13.1% 21.7%, 14.6% 14.6%, 21.7% 13.1%, 25.0% 6.7%, 32.2% 7.0%, 37.1% 1.7%, 43.9% 3.9%);
-        content: "";
-        inset: 0;
-        position: absolute;
+    &[data-steady-rolls-state=applied] { box-shadow: 0 0 0 1.5px var(--sr-fx-gap), 0 0 0 3px var(--sr-on); }
+    &[data-steady-rolls-state=nothing] {
+      background: color-mix(in oklab, var(--sr-fx-disc) 45%, transparent);
+      > img {
+        filter: grayscale(1);
+        opacity: 0.4;
       }
-      > img { box-shadow: 0 0 0 1px var(--sr-paper); }
     }
-    &[data-steady-rolls-state=nothing] > img {
-      filter: grayscale(1);
-      opacity: 0.35;
+    &[data-steady-rolls-state=waiting] {
+      background: none;
+      outline: 1px dashed var(--sr-muted);
+      outline-offset: -1px;
+      > img { opacity: 0.3; }
     }
-    &[data-steady-rolls-state=waiting] > img { opacity: 0.25; }
   }
   /*
-   * An effect's toggle in a row: its face, the button its circle (its hover halo as large as the
-   * face, no larger). In its state: to apply, as is; applied, its seal; left out (nothing to apply),
-   * grey and faded; waiting (its outcome unknown), faint in a dashed circle.
+   * An effect's toggle in a row: its face, the button as large as the face (its hover halo hugs it).
+   * Two side by side, a little apart.
    */
   .steady-rolls-effect:not(.steady-rolls-effect-pill) {
     --button-border-color: transparent;
     --button-hover-border-color: transparent;
     block-size: auto;
+    border: none;
     border-radius: 50%;
     display: grid;
     flex: none;
@@ -1520,25 +1727,27 @@
     min-inline-size: 0;
     padding: 0;
     place-items: center;
-    &[data-steady-rolls-state=waiting] {
-      --button-border-color: var(--sr-muted);
-      border-style: dashed;
-    }
   }
+  .steady-rolls-marks:has(> .steady-rolls-effect + .steady-rolls-effect) { gap: 0.375rem; } /* Room for a given one's ring. */
+  /* A given one's focus and hover reach past its gold ring (else under it, or gold on gold). */
+  .steady-rolls-effect:has(> .steady-rolls-fx[data-steady-rolls-state=applied]) {
+    &:focus-visible { outline-offset: 4px; }
+    &:not(:disabled, [aria-disabled="true"]):hover { box-shadow: 0 0 0 4.5px var(--sr-halo); }
+  }
+  /* In a pill (the drawer's), the pill is its gold: its face keeps no ring of its own. */
+  .steady-rolls-effect-pill .steady-rolls-fx[data-steady-rolls-state=applied] { box-shadow: none; }
   /*
-   * Past two effects, a pill (list.mjs effectStack): the faces of those the target gets, in card
-   * order, the first on top and each next a slice behind it (as a folded pill shows them), then
-   * "+n". In their state: outlined while any is to apply; the gold pill once all were applied; grey
-   * when it gets none (their faces faded); dashed while an outcome is still to come.
+   * Past two effects, a stack of discs, no frame (effects.mjs effectStack): each next one over the
+   * one before; three, or two and a "+n" disc on top. A click opens the row's drawer.
    */
   .steady-rolls-effect-stack {
     --button-background-color: transparent;
-    --button-border-color: var(--sr-line);
-    --button-hover-border-color: var(--sr-muted);
+    --button-border-color: transparent;
+    --button-hover-border-color: transparent;
     align-items: center;
     background: none;
-    block-size: var(--sr-chip);
-    border: 1px solid var(--sr-line);
+    block-size: auto;
+    border: none;
     border-radius: calc(var(--sr-chip) / 2);
     box-shadow: none;
     display: flex;
@@ -1547,29 +1756,26 @@
     inline-size: auto;
     isolation: isolate;
     min-inline-size: 0;
-    padding: 0 0.375rem 0 0.0625rem;
-    > .steady-rolls-fx + .steady-rolls-fx { margin-inline-start: -0.625rem; }
-    > .steady-rolls-fx:nth-child(1) { z-index: 3; }
+    padding: 0;
+    > .steady-rolls-fx + .steady-rolls-fx { margin-inline-start: -0.4375rem; }
+    /* The rightmost on top (the third effect, or "+n" in full), each cut from the one under it by a ring of the paper. */
+    > .steady-rolls-fx:nth-child(1) { z-index: 1; }
     > .steady-rolls-fx:nth-child(2) { z-index: 2; }
-    > .steady-rolls-fx:nth-child(3) { z-index: 1; }
-    /* Each next one cut from the one before by a ring of the paper, so they read apart. */
-    > .steady-rolls-fx:not([data-steady-rolls-state=applied]) > img { box-shadow: 0 0 0 1.5px var(--sr-paper); }
+    > .steady-rolls-fx:nth-child(3) { z-index: 3; }
+    > .steady-rolls-fx:not(:first-child, [data-steady-rolls-state=applied]) { box-shadow: 0 0 0 1.5px var(--sr-fx-gap); }
+    > .steady-rolls-fx[data-steady-rolls-state=applied]:not(:first-child) { box-shadow: 0 0 0 1.5px var(--sr-fx-gap), 0 0 0 3px var(--sr-on), 0 0 0 4.5px var(--sr-fx-gap); }
     > .steady-rolls-fx-more {
-      color: var(--sr-muted);
+      color: var(--color-text-primary);
       font-family: var(--dnd5e-font-roboto-condensed);
-      font-size: var(--font-size-12);
+      font-size: var(--font-size-11);
       font-weight: bold;
-      margin-inline-start: 0.125rem;
     }
-    &:not(:has(> .steady-rolls-fx-more)) { padding-inline-end: 0.0625rem; }
-    &[data-steady-rolls-state=nothing] { color: var(--sr-off); }
-    &[data-steady-rolls-state=waiting] { border-style: dashed; }
   }
   /*
    * Pills: a target this user can't see into (another's monster: list.mjs targetList), and every
    * target of a folded list (everything given). Who, then what it tells (an outcome, a total, an
    * amount given), outlined, on one wrapping line under the rows. No fill: the panel is the filled
-   * layer. As a row, hovered it lights its token and shows its remove or undo on the avatar.
+   * layer. As a row, hovered it lights its token; Shift held, its trash shows on the avatar.
    */
   .steady-rolls-pills {
     align-items: center;
@@ -1605,7 +1811,6 @@
     :is(.steady-rolls-name, .steady-rolls-name > span, .steady-rolls-glance, .steady-rolls-amount) { text-box: trim-both cap alphabetic; }
     .steady-rolls-name > span { overflow: clip visible; }
   }
-  .steady-rolls-pill:is(:hover, :has(:focus-visible)) .steady-rolls-who > button { opacity: 1; }
   /* What a pill tells: an outcome's mark (its icon says it; its colour, green or red, too), or a save's total. */
   .steady-rolls-glance {
     color: var(--sr-muted);
@@ -1655,7 +1860,7 @@
       /* Its mark: an outcome while no damage shows (not rolled, or none), the hourglass before its save; once its amount shows, the amount alone tells it (half, none). */
       > .steady-rolls-glance { display: inline-flex; }
       &:has(.steady-rolls-amount) > .steady-rolls-glance { display: none; }
-      .steady-rolls-defences, .steady-rolls-set, .steady-rolls-effect:not([data-steady-rolls-state=applied]) { display: none; }
+      .steady-rolls-defences, .steady-rolls-effect:not([data-steady-rolls-state=applied]) { display: none; }
       /*
        * The effects given, their faces at the pill's amount size, as a row's stack shows them: the
        * first on top, a second a slice behind it (a crescent), no more; no count, no pill around.
@@ -1668,7 +1873,7 @@
         border: none;
         padding: 0;
       }
-      .steady-rolls-fx { --sr-fx: 0.875rem; }
+      .steady-rolls-fx { --sr-fx: 1rem; }
       .steady-rolls-effect[data-steady-rolls-state=applied]:first-child, .steady-rolls-effect-stack > .steady-rolls-fx[data-steady-rolls-state=applied]:first-child { position: relative; z-index: 1; }
       :is(.steady-rolls-effect[data-steady-rolls-state=applied] ~ .steady-rolls-effect[data-steady-rolls-state=applied], .steady-rolls-effect-stack > .steady-rolls-fx[data-steady-rolls-state=applied] ~ .steady-rolls-fx[data-steady-rolls-state=applied]) {
         margin-inline-start: -0.75rem;
@@ -1695,12 +1900,12 @@
   }
   /*
    * One gold pill for what was applied and what is selected: a target given something (list.mjs
-   * markGiven, fillRow; another's pill only says that, not how much), an effect applied, a stack all
-   * applied, the multiplier chosen. Its outline gold and doubled inside (2px, the border's room
+   * markGiven, fillRow; another's pill only says that, not how much), an effect applied (its pill in
+   * the drawer, whose face then drops its own ring: one gold), the multiplier chosen. Its outline gold and doubled inside (2px, the border's room
    * unchanged), a gold tint, its text as is. (An id's weight, :not(#…), over the bare buttons' reset.)
    */
   :is(.steady-rolls-pill, .steady-rolls-targets[data-steady-rolls-folded] > .steady-rolls-target)[data-steady-rolls-state=applied],
-  :is(.steady-rolls-effect-pill, .steady-rolls-effect-stack)[data-steady-rolls-state=applied]:not(#sr-none),
+  .steady-rolls-effect-pill[data-steady-rolls-state=applied]:not(#sr-none),
   .steady-rolls-drawer .multiplier-button[aria-pressed="true"]:not(#sr-none) {
     --button-border-color: var(--sr-on);
     --button-hover-border-color: var(--sr-on);
@@ -1720,7 +1925,7 @@
     .steady-rolls-avatar { filter: grayscale(1); opacity: 0.45; }
   }
   :is(.steady-rolls-pill, .steady-rolls-targets[data-steady-rolls-folded] > .steady-rolls-target)[data-steady-rolls-state=nothing] {
-    background: color-mix(in oklab, var(--color-text-primary) 8%, transparent);
+    background: var(--sr-tint);
     border-color: transparent;
   }
   /* Waiting for its save (another's pill): dashed, as every waiting thing. */
@@ -1757,34 +1962,57 @@
       white-space: nowrap;
     }
   }
-  /* Remove or undo, on the avatar: shown while its row is hovered or focused; on touch, a small badge on its corner. */
-  .steady-rolls-who > button { opacity: 0; }
-  /* Hovered, it keeps the avatar dimmed under it (the surface would light the avatar up again): the halo alone. */
-  .steady-rolls-who > button:is(:hover, :focus-visible) { background-color: color-mix(in oklab, var(--sr-paper) 75%, transparent); }
-  .steady-rolls-target:is(:hover, :has(:focus-visible)) .steady-rolls-who > button { opacity: 1; }
+  /*
+   * On the avatar, one control at a time, over it (the avatar dimmed under it): the row hovered or
+   * focused, the chevron that opens it, turned while open; Shift held (below), undo while the card
+   * gave the target something, else the trash that forgets it (red, with a red halo). On touch, the
+   * chevron is a small badge on its corner.
+   */
+  .steady-rolls-who > button {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .steady-rolls-target:is(:hover, :has(:focus-visible)) .steady-rolls-who > .steady-rolls-open,
+  .steady-rolls-who > button:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .steady-rolls-target:is(:hover, :has(:focus-visible)) .steady-rolls-who:has(> .steady-rolls-open) > .steady-rolls-avatar { opacity: 0.3; }
+  .steady-rolls-open > i { transition: rotate 250ms cubic-bezier(0.2, 0, 0, 1); }
+  .steady-rolls-open[aria-expanded="true"] > i { rotate: 180deg; }
+  .steady-rolls-who > .steady-rolls-remove {
+    box-shadow: 0 0 0 2px var(--sr-bad-halo);
+    color: var(--sr-bad);
+  }
   @media (hover: none) {
-    .steady-rolls-who > button {
+    .steady-rolls-who > .steady-rolls-open {
       align-self: start;
       block-size: 0.875rem;
       font-size: 0.5rem;
       inline-size: 0.875rem;
       justify-self: end;
       opacity: 1;
+      pointer-events: auto;
     }
   }
 
-  /* A row's drawer: inset in its panel, on the card's own paper. */
+  /*
+   * A row's drawer: the row's own lower part, not a card in the card: no frame of its own, a line
+   * under the row's line, its sections one under the other, a hairline between them.
+   */
   .steady-rolls-drawer {
-    background: var(--sr-paper);
-    border: 1px solid var(--sr-line);
-    border-radius: var(--sr-radius);
+    border-block-start: 1px dashed var(--sr-line);
     display: flex;
     flex-direction: column;
-    gap: 0.5em;
+    gap: 0.375em;
     grid-column: 1 / -1;
-    margin-block: 0.125em 0.375em;
-    padding: 0.5em;
+    margin-block: 0.25em 0.125em;
+    padding: 0.375em 0 0.25em;
     .steady-rolls-caption { margin: 0; }
+    > .steady-rolls-section + .steady-rolls-section {
+      border-block-start: 1px solid var(--sr-line);
+      padding-block-start: 0.375em;
+    }
   }
   .steady-rolls-section {
     display: flex;
@@ -1804,9 +2032,9 @@
       gap: 0.25em;
     }
     /*
-     * The multipliers: one outlined strip of segments split by hairlines (dnd5e: separate filled
-     * buttons). Auto first, wider, with what it comes to, muted; "×0" to "×2" (final: no defence
-     * counted); healing last, a heart. The one in use, the gold pill, as every selection.
+     * The multipliers: one outlined strip of icon segments split by hairlines (dnd5e: separate
+     * filled buttons), each named on hover. Auto first: a bolt and what it comes to ("×½"); "×0" to "×2" (the outcome's, times
+     * what the defences leave); healing last, a heart. The one in use, the gold pill, as every selection.
      */
     .damage-multipliers {
       border: 1px solid var(--sr-line);
@@ -1824,33 +2052,33 @@
       border-radius: 0;
       box-shadow: none;
       flex: 1;
-      font-family: var(--dnd5e-font-roboto-condensed);
+      color: var(--sr-muted);
       font-size: var(--font-size-14);
-      font-variant-numeric: tabular-nums;
-      font-weight: bold;
-      gap: 0.25em;
       min-inline-size: 0;
       padding: 0;
-      text-transform: none;
       & + & { border-inline-start: 1px solid var(--sr-line); }
-      &.steady-rolls-auto { flex: 1.75; }
-      .steady-rolls-resolves {
-        color: var(--sr-muted);
-        font-weight: normal;
+      /* Icons, as dnd5e draws its proficiency levels; each named on hover (its tooltip). */
+      > i { font-size: 1em; }
+      &:is([aria-pressed="true"], :hover) { color: var(--color-text-primary); }
+      /* Auto: its bolt and what it comes to ("×½"), wider than an icon alone. */
+      &.steady-rolls-auto {
+        flex: 1.75;
+        gap: 0.25em;
       }
-      /* A fraction glyph (¼, ½) is drawn small in most fonts: larger, to read as the digits. */
-      .steady-rolls-fraction {
-        font-size: 1.3em;
-        line-height: 1;
+      .steady-rolls-resolves {
+        font-family: var(--dnd5e-font-roboto-condensed);
+        font-size: var(--font-size-13);
+        font-variant-numeric: tabular-nums;
+        font-weight: bold;
       }
     }
     /* An effect in full: a pill, as a defence's, its face where a defence has its chip. */
-    .steady-rolls-effect-pill .steady-rolls-fx { --sr-fx: 0.875rem; margin-inline-start: -0.25rem; }
+    .steady-rolls-effect-pill .steady-rolls-fx { --sr-fx: 1.125rem; margin-inline-start: -0.25rem; }
   }
   /*
    * Pills in a row's drawer, on one wrapping line (dnd5e: a filled bar each, in capitals): its chip
-   * or face, dnd5e's name. Defences, shown, not chosen: counted, as is; not counted (a multiplier set
-   * by hand, bypassed by the attacker), grey, faded, why in its tooltip. Effects, in their state (the
+   * or face, dnd5e's name. Defences, a toggle each: counted, as is; bypassed (by hand, by the
+   * attacker's features, under healing), grey, faded, why in its tooltip. Effects, in their state (the
    * four states): to apply, as is; applied, the gold pill; left out, grey, faded; waiting, dashed.
    */
   .steady-rolls-sources {
@@ -1905,45 +2133,53 @@
   }
 
   /*
-   * Primary: the card's next step: Apply; the first action of a card with nothing rolled (a pending
-   * damage is a roll box, drawn alike on every card). Full width, bold, a stronger neutral fill (gold
-   * means chosen or done, not "next")
+   * Primary (--sr-primary): the card's next step in words: Apply; the first action of a card with
+   * nothing rolled (a roll to make is its roll box, above). Full width, bold, the strong outline
    * (dnd5e: .card-buttons button 28px, condensed, normal weight).
    */
   .steady-rolls-apply > button,
   .message-content:not(:has(> :is(.card-summary, .steady-rolls-save-roll)))
-    > section.icon-row:has(> i.fa-circle-play) li:first-child > button:not([data-steady-rolls-again]) {
+    > section.icon-row[data-steady-rolls-row=rolls] li:first-child > button:not([data-steady-rolls-again]) {
     --button-background-color: var(--sr-primary);
-    --button-border-color: var(--sr-primary);
-    --button-text-color: var(--sr-primary-text);
+    --button-border-color: var(--sr-primary-line);
+    --button-text-color: var(--color-text-primary);
     --button-hover-background-color: var(--sr-primary-hover);
-    --button-hover-border-color: var(--sr-primary-hover);
-    --button-hover-text-color: var(--sr-primary-text);
+    --button-hover-border-color: var(--sr-primary-line);
+    --button-hover-text-color: var(--color-text-primary);
     --input-height: 2.25em;
     block-size: 2.25em;
-    color: var(--sr-primary-text);
+    border-width: var(--sr-primary-width);
+    color: var(--color-text-primary);
     font-weight: bold;
-    &:not(:disabled):hover { box-shadow: none; }
-    /* Not yet (Apply while its damage is still to roll): the faint tint, as any button that can't be pressed. */
+    /* Not yet (Apply while its damage is still to roll): sunk back to the card, the line of any box, muted. */
     &:disabled {
-      --button-background-color: var(--sr-primary-off);
+      --button-background-color: transparent;
       --button-border-color: var(--sr-line);
       --button-text-color: var(--sr-muted);
+      border-width: 1px;
+      box-shadow: none;
       color: var(--sr-muted);
     }
   }
-  /* Secondary: the Save button, Break Concentration, and card actions shown with their text. */
+  /* Secondary: the Save button, Break Concentration, and card actions shown with their text: raised, the interactive line. */
   :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button,
-  section.icon-row:has(> i:is(.fa-circle-play, .fa-toolbox)) button:not([data-steady-rolls-again]) {
-    --button-background-color: var(--sr-fill);
-    --button-border-color: var(--sr-line);
+  section.icon-row[data-steady-rolls-row] button:not([data-steady-rolls-again]) {
+    --button-background-color: var(--sr-surface-raised);
+    --button-hover-background-color: var(--sr-surface-raised-hover);
+    --button-border-color: var(--sr-border-interactive);
     --input-height: 2em;
     block-size: 2em;
+    &:disabled {
+      --button-background-color: transparent;
+      --button-border-color: var(--sr-line);
+      box-shadow: none;
+    }
   }
   :is(.steady-rolls-apply, .steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button,
-  section.icon-row:has(> i:is(.fa-circle-play, .fa-toolbox)) button:not([data-steady-rolls-again]) {
+  section.icon-row[data-steady-rolls-row] button:not([data-steady-rolls-again]) {
     border-radius: var(--sr-radius);
-    box-shadow: none;
+    box-shadow: var(--sr-shadow-raised);
+    &:is(.steady-rolls-apply > *):not(:disabled) { box-shadow: var(--sr-shadow-raised-2); }
     font-family: var(--dnd5e-font-roboto-condensed);
     font-size: var(--font-size-13);
     gap: 0.375em;
@@ -1965,10 +2201,13 @@
   }
   /*
    * Two kinds of control, nothing else: an icon (bare, the halo on hover) or words (a small button,
-   * outlined). Undo all is words; a save's Roll in its row too, drawn over its row (its line and colour, the row's).
+   * outlined). Undo all is words.
    */
-  :is(.steady-rolls-save, .steady-rolls-applied > button) {
-    --button-border-color: var(--sr-line);
+  .steady-rolls-applied > button {
+    --button-background-color: var(--sr-surface-raised);
+    --button-hover-background-color: var(--sr-surface-raised-hover);
+    --button-border-color: var(--sr-border-interactive);
+    box-shadow: var(--sr-shadow-raised);
     color: var(--color-text-primary);
     font-family: var(--dnd5e-font-roboto-condensed);
     font-size: var(--font-size-13);
@@ -2009,7 +2248,7 @@
    * dnd5e's card buttons, icon-only, on one wrapping line. A button that isn't "again" shows its
    * name after its icon and grows; "again" buttons stay quiet icons, at the end.
    */
-  section.icon-row:has(> i:is(.fa-circle-play, .fa-toolbox)) {
+  section.icon-row[data-steady-rolls-row] {
     > ul.unlist {
       display: flex;
       flex: 1;
@@ -2056,12 +2295,14 @@
    * as Material's "add" icons draw it. The icon is cut away in a plus shape around the plus (three
    * disjoint bars, excluded from a full mask), so the gap shows the button's background on any
    * theme. At 12px: the plus sits at the button's centre + 5px; the icon, centred and moved 1px
-   * up-left, has its cut at its centre + 6px. In em, so it scales with Foundry's font size. Quiet:
-   * a chip's square (--sr-chip), no fill, a line.
+   * up-left, has its cut at its centre + 6px. In em, so it scales with Foundry's font size. An
+   * action: elevated, a chip's square (--sr-chip).
    */
   button[data-steady-rolls-again] {
-    --button-background-color: transparent;
-    --button-border-color: var(--sr-line);
+    --button-background-color: var(--sr-surface-raised);
+    --button-hover-background-color: var(--sr-surface-raised-hover);
+    --button-border-color: var(--sr-border-interactive);
+    box-shadow: var(--sr-shadow-raised);
     block-size: var(--sr-chip);
     font-size: var(--font-size-12);
     inline-size: var(--sr-chip);
@@ -2095,51 +2336,37 @@
 
 }
 
-/* Reroll info card (not a dnd5e compact card): the die before and after, the roll and who rerolled, then Undo. */
-:is(.chat-log, .chat-popout) .message {
-  .steady-rolls-reroll-card {
+/*
+ * Reroll card (reroll-card.hbs): a roll box under dnd5e's name header (a compact card): its caption,
+ * then Undo at the bar's start and the die before and after at its end, where a total sits, at a
+ * total's height. Not the roll's own button: the box doesn't light up as a whole.
+ */
+:is(.chat-log, .chat-popout) .message .steady-rolls-reroll {
+  > .steady-rolls-bar { min-block-size: var(--sr-row); }
+  .steady-rolls-reroll-dice {
+    margin-inline-start: auto;
+    order: 2;
+  }
+  .dice-rolls {
     align-items: center;
     display: flex;
-    gap: 0.5em;
-    .dice-rolls {
-      align-items: center;
-      display: flex;
-      flex: none;
-      gap: 0.25em;
+    flex: none;
+    gap: 0.25em;
+    margin: 0;
+    overflow: visible;
+    > li {
+      float: none;
       margin: 0;
-      overflow: visible;
-      > li {
-        float: none;
-        margin: 0;
-      }
-    }
-    .steady-rolls-arrow {
-      color: var(--color-text-secondary);
-      font-size: var(--font-size-12);
-    }
-    button.steady-rolls-undo {
-      --button-border-color: var(--dnd5e-chat-button-border);
-      --button-hover-border-color: var(--color-text-primary);
     }
   }
-  .steady-rolls-reroll-text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    font-size: var(--font-size-13);
-    line-height: 1.25;
-    min-width: 0;
-    > * {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    > span {
-      color: var(--color-text-secondary);
-      font-size: var(--font-size-12);
-    }
+  .steady-rolls-arrow {
+    color: var(--sr-muted);
+    font-size: var(--font-size-12);
   }
 }
+
+/* Shift held: a roll's delete, over its box's leading icon (laid out above, in the card's scope). */
+:is(.chat-popout, #chat-log, .chat-log)[data-modifier-shift] .message .steady-rolls-roll > .message-delete { display: flex; }
 
 /*
  * Rerolls: dice that can be rerolled and the values rerolls replaced, in breakdowns and on the
@@ -2155,7 +2382,7 @@
   &:is(.steady-rolls-rerollable, .steady-rolls-undoable) { cursor: var(--cursor-pointer, pointer); }
   &:is(.steady-rolls-rerollable, .steady-rolls-undoable):focus-visible { outline: none; }
   &:is(.steady-rolls-rerollable, .steady-rolls-undoable):is(:hover, :focus-visible) {
-    --sr-ring: var(--sr-on, var(--dnd5e-color-gold));
+    --sr-ring: var(--sr-focus, var(--color-text-primary));
     filter: none; /* Foundry tints a natural max or min with a filter, which would tint the ring too. */
     opacity: 1;
     > .steady-rolls-face { visibility: hidden; }
@@ -2268,7 +2495,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.chat-log, .chat-popout) .message.compact * { transition: none !important; }
+  :is(.chat-log, .chat-popout) .message:is(.compact, .steady-rolls-plain) * { transition: none !important; }
 }
 
 /*
@@ -2279,8 +2506,8 @@
   :is(.chat-log, .chat-popout) .message.compact {
     .steady-rolls-mode:is([aria-pressed="true"], [aria-checked="true"]),
     .multiplier-button[aria-pressed="true"] { outline: 2px solid Highlight; }
-    .steady-rolls-effect[data-steady-rolls-state=applied] { outline: 2px solid Highlight; }
-    .steady-rolls-amount[data-steady-rolls-state=applied] { text-decoration: underline 2px; }
+    :is(.steady-rolls-effect, .steady-rolls-fx, .steady-rolls-pill, .steady-rolls-targets[data-steady-rolls-folded] > .steady-rolls-target)[data-steady-rolls-state=applied] { outline: 2px solid Highlight; }
+    .steady-rolls-amount[data-steady-rolls-state=applied] { outline: 2px solid Highlight; } /* Not an underline: that says "set by hand". */
     :is(button, [role="button"]):hover { outline: 1px solid Highlight; }
   }
 }

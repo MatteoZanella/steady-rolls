@@ -18,11 +18,12 @@
  * applies it, so the hooks and the record of applied.mjs work as from the tray. By default a missed
  * target takes nothing, and a target still to save, or whose save still rolls, is left out until
  * its save is known: Apply goes to those that are ready and says how many.
- * A row's drawer, opened from its save or its amount, holds the save's breakdown and controls, the
- * target's defences (shown, as dnd5e counts them) and multipliers (Auto: as dnd5e works it out, its
- * defences, the save's half, a miss's nothing; or set by hand, ×0 to ×2: the final multiplier of
- * what was rolled, its defences not counted) and, past two, the card's effects. An amount applied
- * stays as applied, with its undo; if the target would now take another, it is marked.
+ * A row's drawer, opened from the row (its name, its save, the chevron on its image, a stack of
+ * effects), holds the save's breakdown and controls, the target's defences, each a toggle of its
+ * own (counted, or bypassed: dnd5e's ignore), the outcome's multiplier (Auto: dnd5e's, the save's
+ * half, a miss's 0; or ×0 to ×2 by hand) and the card's effects, each a pill. An amount applied
+ * stays as applied, with its undo; if the target would now take another, it is marked. Shift held,
+ * a row's image is its undo, or its trash once nothing is left to take back.
  * What a target gets, its amount and each effect, is in one of four states, the same words and
  * looks everywhere (styles: "the four states"): waiting (its outcome not known yet), to apply,
  * applied (gold), nothing to apply (0, or an effect left out: grey), set as one attribute
@@ -30,7 +31,8 @@
  * and nothing applied is "nothing" as a whole: never gold.
  * Effects: a toggle each, on by the outcome (off on a miss; on a save card, on a failure, and on a
  * success only for an effect dnd5e applies on a save); a click changes it, or removes the effect
- * once applied. dnd5e's `effect-application`, never shown, applies them, as from its tray.
+ * once applied; past two, a stack that opens the drawer. dnd5e's `effect-application`, never shown,
+ * applies them, as from its tray.
  * Its parts: this file draws and fills the list and handles its clicks; amounts.mjs what a target
  * takes; effects.mjs what it gets; apply.mjs Apply and undo; morph.mjs folding; who sees and does
  * what is access.mjs's, and what redraws it redraw.mjs's. A part changes a card, then card.fill().
@@ -39,7 +41,7 @@ import {
   appliesDamage, appliesDamageTo, attackSight, editsTargets, givesEffects, isRow, rollsFor, seesEffects, tierOf, visibleDamage
 } from "./access.mjs";
 import {
-  INLINE, amountCell, damageSection, defenceChips, engineFor, matters, onAmount, onMultiplier, section, takes
+  INLINE, amountCell, damageSection, defenceChips, engineFor, matters, onAmount, onDefence, onMultiplier, section, takes
 } from "./amounts.mjs";
 import { appliedLine, applyButton, gaveTo, undoAll, undoButton } from "./apply.mjs";
 import { changedAC, updateAC } from "./armor.mjs";
@@ -48,7 +50,7 @@ import {
   isSaveCard, isUsage, localize, memoOf, named, quiet, rolledOn, rollerOf, setOpen, setState, summariesOn, targetKey, usageOf
 } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
-import { appliedEffect, chosenFor, effectStack, effectToggle, onEffect, onStack } from "./effects.mjs";
+import { appliedEffect, chosenFor, effectStack, effectToggle, onEffect } from "./effects.mjs";
 import { morph } from "./morph.mjs";
 import { declare, redraw } from "./redraw.mjs";
 import { attackOf, isOwnCard, rollsOf } from "./strikes.mjs";
@@ -122,7 +124,8 @@ export function targetRows(host) {
   if ( attack?.type === "attack" ) {
     const canEdit = editsTargets(attack);
     const rolling = isRolling(attack);
-    return attack.system._prepareTargetsContext().map(t => {
+    // dnd5e's own context of the attack's targets (protected: none if it goes, the list empty, not broken).
+    return (attack.system._prepareTargetsContext?.() ?? []).map(t => {
       const { ac: showAC, result: showResult } = attackSight(t, actorOf(targetKey(t)));
       const changed = (showAC && canEdit) ? changedAC(t) : null;
       // While the attack's dice roll, its outcome would tell the result: unknown, its AC alone.
@@ -264,6 +267,19 @@ export async function addTargets(owner, tokens, { joining = false } = {}) {
 }
 
 /**
+ * Forget a target (the avatar's trash): its saves on the card deleted, where this user may (so it
+ * can save again), and it is removed from the card's targets.
+ */
+async function forget(card, key) {
+  memoOf(card.host).failures = [];
+  const saves = card.host.getAssociatedRolls?.("save") ?? [];
+  for ( const save of saves ) {
+    if ( (rollerOf(save) === key) && save.canUserModify(game.user, "delete") ) await save.delete();
+  }
+  return removeTarget(card.owner, key);
+}
+
+/**
  * Remove a target, by its row's key, from those a card's owner has; remembered, so a save it made
  * doesn't list it again. In turn with other changes of its targets (saves joining, saves.mjs).
  */
@@ -282,6 +298,8 @@ function removeTarget(owner, key) {
  * - `tokens`: those added without a roll, not listed yet (the card's own token may be: a heal on
  *   oneself): the Add button's, only for who may change the card's targets (its author, the GM),
  *   so it never waits for anyone else. Others act on their own tokens by rolling their saves.
+ * One button under the list: with some to roll for and some only to add, all of them are added,
+ * none rolled (`rolls` empty): Add, not Roll for.
  * Listed: a save card's targets and savers (but those removed by hand); another card's rows and
  * pills as drawn. With neither, why: the first tier with tokens already listed, else nothing
  * targeted or selected.
@@ -307,6 +325,9 @@ export function pick(host, list = null) {
     const actors = tier.filter(token => token?.actor);
     const rolls = save ? actors.filter(token => rollsFor(token) && (has(waiting, token) || !has(listed, token))) : [];
     const tokens = adds ? actors.filter(token => !has(listed, token) && !rolls.includes(token)) : [];
+    // Some to roll for and some only to add (a player's character, for the GM): one button, Add,
+    // for all of them; none rolled. Rolling for some would leave the others for later anyway.
+    if ( rolls.length && tokens.length ) return { rolls: [], tokens: [...rolls.filter(token => !has(listed, token)), ...tokens] };
     if ( rolls.length || tokens.length ) return { rolls, tokens };
     const known = actors.filter(token => has(listed, token));
     if ( !why && known.length ) why = { reason: "AddListed", names: known.map(token => token.name) };
@@ -332,6 +353,7 @@ function showNewcomers(button, list, host) {
   button.querySelector(".steady-rolls-for").textContent = all.length ? fewNames(all) : why(fewNames(names));
   button.disabled = !all.length;
   button.ariaLabel = `${localize("STEADY_ROLLS.Targets.Add")}: ${all.length ? all.join(", ") : why(names.join(", "))}`;
+  // One button under the list: Roll for (saves.mjs) while the selection is only to roll for; else Add.
   button.closest(".steady-rolls-adds").hidden = !canAdd(host) || (!all.length && !!rolls.length);
 }
 
@@ -394,7 +416,8 @@ function waitingOn(card) {
  * - `folded`: folded (true) or opened (false) by hand, until this user applies again; otherwise folded once
  *   everything this user may give is given;
  * - `failures`: the names of the targets its last Apply couldn't apply to;
- * - `choices`: effects chosen or left out by hand (choicesOn); `applier`: its effects' applier.
+ * - `choices`: effects chosen or left out by hand (choicesOn); `applier`: its effects' applier;
+ * - `effects`: the card's effects, loaded once ({ source, loaded }: read again when they change).
  * A damage message's own: `engine`, its calculator, and `restored`, the choices last read back.
  */
 
@@ -449,7 +472,7 @@ function fillRow(card, row, state) {
   const [defences, cell, marks, who] = [".steady-rolls-defences", ".steady-rolls-takes", ".steady-rolls-marks",
     ".steady-rolls-who"].map(selector => row.querySelector(selector));
   for ( const node of [defences, cell, marks] ) node.replaceChildren();
-  who.querySelector(":scope > button")?.remove();
+  who.querySelectorAll(":scope > button").forEach(button => button.remove());
   const drawer = drawerOf(row);
   drawer.querySelectorAll(":scope > :not(.save)").forEach(node => node.remove());
   const taken = fillDamage(card, target, { defences, cell, drawer }, state);
@@ -462,7 +485,7 @@ function fillRow(card, row, state) {
   const applied = target.canApply ? taken?.applied : null;
   const effectsApplied = states.filter(s => !s.readonly).map(s => s.applied).filter(Boolean);
   const done = (applied || effectsApplied.length) ? { key, actor, applied, effects: effectsApplied } : null;
-  fillActions(row, who, drawer, { done, canEdit: state.canEdit, open: state.open === key });
+  fillActions(row, who, drawer, { done, canEdit: state.canEdit, open: state.open === key, saves: isSaveCard(card.host) });
   // Whatever this user may do: what the card owes the target, given or not (by anyone).
   const owed = !!taken && matters(taken.calc) && !taken.applied;
   const got = gaveTo(card, actor);
@@ -530,11 +553,19 @@ function fillEffects(card, { key, actor, known, missed, wait }, { marks, drawer 
  * (a target can't be removed then), else remove it from the list (a target, or a saver joining);
  * its drawer open or not, its name opening it for the keyboard (a click anywhere on the row does too: onClick).
  */
-function fillActions(row, who, drawer, { done, canEdit, open }) {
+function fillActions(row, who, drawer, { done, canEdit, open, saves = false }) {
   const { name } = row.dataset;
-  if ( done ) who.append(undoButton(name, done.applied, done.effects));
-  else if ( canEdit ) who.append(quiet("fa-xmark", format("STEADY_ROLLS.Targets.Remove", { name }), "steady-rolls-remove"));
   const opens = !!drawer.textContent;
+  // On the avatar (CSS): hovered, the chevron that opens the row; Shift held (dnd5e's
+  // data-modifier-shift), undo while the card gave it something, else the trash that forgets it.
+  if ( opens ) {
+    const chevron = quiet("fa-chevron-down", localize("STEADY_ROLLS.Targets.Details"), "steady-rolls-open");
+    chevron.dataset.steadyRollsDrawer = "";
+    chevron.tabIndex = -1; // The name is the keyboard's opener.
+    who.append(chevron);
+  }
+  if ( done ) who.append(undoButton(name, done.applied, done.effects));
+  else if ( canEdit ) who.append(quiet("fa-trash", format(`STEADY_ROLLS.Targets.${saves ? "RemoveSave" : "Remove"}`, { name }), "steady-rolls-remove"));
   setOpen(drawer, open && opens);
   const caption = row.querySelector(".steady-rolls-name");
   caption?.toggleAttribute("data-steady-rolls-drawer", opens);
@@ -566,6 +597,10 @@ function fill(card) {
     canEdit: card.canEdit, waits: waitingOn(card.owner), rolling: !!damage && isRolling(damage), open: memo.opened
   };
   const list = html.querySelector(".steady-rolls-targets");
+  // The amounts' column as wide as the rolled damage's digits (2 at least, and before it is rolled):
+  // what is still to come (a Roll, an hourglass) keeps its place when the amounts land (CSS).
+  const total = (card.record?.rolls ?? []).reduce((sum, roll) => sum + (roll.total ?? 0), 0);
+  list.style.setProperty("--sr-amount-digits", String(Math.max(2, String(Math.abs(total)).length)));
   const rows = Array.from(list.querySelectorAll(".steady-rolls-target"), row => fillRow(card, row, state));
   markGiven(card, list);
   const ready = rows.map(r => r.ready).filter(Boolean);
@@ -595,7 +630,7 @@ function fill(card) {
   apply.replaceChildren();
   // While the card's damage is still to roll, Apply is there, disabled (if there is anyone to apply to): its effects go with it.
   if ( pends ) {
-    apply.hidden = !canApply || !rows.some(r => r.acts);
+    apply.hidden = !may || !rows.some(r => r.acts);
     apply.append(applyButton(card, []));
     return;
   }
@@ -621,6 +656,8 @@ function markGiven(card, list) {
     // What it shows of its actor (redraw.mjs): its tier, and whether the card gave it something.
     declare(pill, actor, cardShows(card));
     pill.ariaDescription = given ? localize("STEADY_ROLLS.Target.Given") : null;
+    const trash = pill.querySelector(".steady-rolls-remove");
+    if ( trash ) trash.ariaLabel = trash.dataset.tooltip = format(`STEADY_ROLLS.Targets.${isSaveCard(card.host) ? "RemoveSave" : "Remove"}`, { name: pill.dataset.name });
   }
 }
 
@@ -666,12 +703,12 @@ function once(what, task) {
 const ROW_ACTIONS = [
   ["[data-steady-rolls-drawer]", onDrawer],
   [".steady-rolls-effect", onEffect],
-  [".steady-rolls-effect-stack", onStack],
   [".steady-rolls-amount", onAmount],
   [".steady-rolls-drawer .multiplier-button", onMultiplier],
+  [".steady-rolls-drawer button.steady-rolls-source", onDefence],
   [".steady-rolls-undo", (card, key, button) => undoAll(card, [key], button)],
   [".steady-rolls-ac-refresh", once("update the armor class", (card, key) => updateAC(card.owner, key))],
-  [".steady-rolls-remove", once("remove the target", (card, key) => removeTarget(card.owner, key))]
+  [".steady-rolls-remove", once("remove the target", (card, key) => forget(card, key))]
 ];
 
 /**
@@ -768,10 +805,12 @@ export function showAmounts(host, html) {
   // The card's effects, loaded once per card (uuid lookups) and kept in its memory: filled once
   // with them, not first without them (a fold or a gold that would flicker).
   const memo = memoOf(host);
-  const source = isUsage(host) ? host.system.effects : null;
+  const effects = isUsage(host) ? (host.system.effects ?? []) : [];
+  // By content: Foundry makes the array anew on any change to the card (a target added, a save).
+  const source = effects.length ? JSON.stringify(effects) : null;
   if ( memo.effects && (memo.effects.source === source) ) card.effects = memo.effects.loaded;
   fill(card);
-  if ( source?.length && (memo.effects?.source !== source) ) attempt("load the card's effects", async () => {
+  if ( source && (memo.effects?.source !== source) ) attempt("load the card's effects", async () => {
     memo.effects = { source, loaded: await host.system.getEffects() };
     card.effects = memo.effects.loaded;
     fill(card);

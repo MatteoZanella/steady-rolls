@@ -36,14 +36,14 @@ function fromReroll(roll, id) {
 
 /**
  * Whether this user can reroll a message's dice now, or undo its rerolls: who can change the
- * message (its author and the GM, as for dnd5e's own card actions), within the "Rerolls" setting.
+ * message (its author, the GM, and the owner of the actor who rolled, whose change the GM saves:
+ * rebuild.mjs canChange), within the "Rerolls" setting.
  */
 function canReroll(message) {
   const who = game.settings.get(MODULE_ID, "rerolls");
   if ( (who === "off") || !rebuildKind(message) || !canChange(message) ) return false;
   return game.user.isGM || (who === "owner");
 }
-
 
 /* -------------------------------------------- */
 /*  Breakdown                                   */
@@ -230,14 +230,30 @@ export function rerollCardModel() {
     async _prepareContext(options) {
       const { message, roll } = this.target;
       const undone = !!message && !rerollsOf(roll).some(e => e.id === this.reroll);
+      const note = game.i18n.format(`STEADY_ROLLS.Reroll.${undone ? "Undone" : "Done"}`, { faces: this.faces });
+      const text = game.i18n.localize("STEADY_ROLLS.Reroll.Title");
+      // As the other captions: what it is, then of what ("Reroll · Dwarven Thrower"); the die in its tooltip.
+      const context = this.label || null;
       return {
         undone,
         label: this.label,
-        note: game.i18n.format(`STEADY_ROLLS.Reroll.${undone ? "Undone" : "Done"}`, { faces: this.faces }),
+        note,
+        caption: { icon: "fa-rotate", text, context, label: [text, context, note].filter(Boolean).join(" · ") },
         before: dieChip(this.faces, this.before, !undone),
         after: dieChip(this.faces, this.after, undone),
         undoable: !undone && !!roll && canReroll(message)
       };
+    }
+
+    /** dnd5e's name header, as its roll cards have (no portrait). */
+    _getEnrichmentOptions() {
+      return { avatar: false };
+    }
+
+    /** @inheritDoc */
+    _onRender(element, options = {}) {
+      super._onRender?.(element, options);
+      element.classList.add("compact");
     }
 
     /** Card action: undo the reroll. */
@@ -251,9 +267,31 @@ export function rerollCardModel() {
   };
 }
 
+/**
+ * The reroll cards by the message they reroll, made anew when the chat's messages come or go (its
+ * size changes): a roll changed or deleted finds its cards without a scan of every message.
+ */
+const rerollIndex = { size: -1, cards: new Map() };
+
+/** The ids of a message's reroll cards. */
+function rerollCardsOf(id) {
+  if ( rerollIndex.size !== game.messages.size ) {
+    rerollIndex.cards.clear();
+    for ( const card of game.messages ) {
+      if ( card.type !== REROLL_TYPE ) continue;
+      const of = card.system.message;
+      if ( !rerollIndex.cards.has(of) ) rerollIndex.cards.set(of, []);
+      rerollIndex.cards.get(of).push(card.id);
+    }
+    rerollIndex.size = game.messages.size;
+  }
+  return rerollIndex.cards.get(id) ?? [];
+}
+
 /** updateChatMessage (rolls) and deleteChatMessage: redraw the info cards of a roll's rerolls. */
 export function refreshRerollCards(message) {
-  for ( const card of game.messages ) {
-    if ( (card.type === REROLL_TYPE) && (card.system.message === message.id) ) redraw(card, `its roll ${message.id} changed`);
+  for ( const id of rerollCardsOf(message.id) ) {
+    const card = game.messages.get(id);
+    if ( card ) redraw(card, `its roll ${message.id} changed`);
   }
 }

@@ -125,7 +125,7 @@ export function onPreRoll(config, dialog, message) {
   if ( !type || !fastForward(type) ) return;
   const shown = wantsDialog(config.event);
   // An attack rolled with its dialog shown gets its automatic damage dialog too.
-  if ( (type === "attack") && shown ) foundry.utils.setProperty(message, `data.flags.${MODULE_ID}.dialog`, true);
+  if ( (type === "attack") && shown && message ) foundry.utils.setProperty(message, `data.flags.${MODULE_ID}.dialog`, true);
   dialog.configure ??= shown;
 }
 
@@ -140,7 +140,8 @@ function hasChoice(activity) {
 
 /** dnd5e.preUseActivity: the item use dialog. */
 export function onPreUseActivity(activity, usage, dialog) {
-  if ( !fastForward("use") ) return;
+  // Asked without its dialog by whoever called it (a macro, another module): as asked.
+  if ( !fastForward("use") || (dialog.configure === false) ) return;
   const choice = fastForward("useChoices") && hasChoice(activity);
   dialog.configure = choice || wantsDialog(usage.event);
 }

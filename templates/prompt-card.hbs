@@ -1,6 +1,7 @@
 {{!--
-    dnd5e's prompt card (prompt-card.hbs), with the concentration saves rolled from it (concentration.mjs):
-    each folded in, Break Concentration under a failed one, in place of the button.
+    dnd5e's prompt card (prompt-card.hbs): each check or save it asks for as the roll box it will
+    become (roll-call.hbs; other buttons as dnd5e's), and the concentration saves rolled from it
+    (concentration.mjs): each folded in, Break Concentration under a failed one, in place of its box.
 --}}
 <div class="chat-card request-card">
     {{#each summaries}}
@@ -16,12 +17,19 @@
         {{/if}}
     </div>
     {{/each}}
+    {{#each buttons}}
+    {{#if call}}
+    {{#unless hidden}}{{> "modules/steady-rolls/templates/roll-call.hbs" call }}{{/unless}}
+    {{/if}}
+    {{/each}}
     <div class="card-buttons">
         {{#each buttons}}
+        {{#unless call}}
         <button type="button" data-action="{{ action }}" data-index="{{ index }}" {{#if hidden}}hidden{{/if}}>
             <span class="visible-dc">{{{ label.value }}}</span>
             <span class="hidden-dc">{{{ label.hidden }}}</span>
         </button>
+        {{/unless}}
         {{/each}}
     </div>
 </div>

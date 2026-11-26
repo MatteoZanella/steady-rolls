@@ -182,6 +182,9 @@ export function labelBreakdowns(message, root, own = null) {
   message.rolls.forEach((roll, i) => {
     const labels = roll.options?.[MODULE_ID]?.labels;
     const breakdown = breakdowns[i];
+    // A d20 test's die says what it is ("d20", muted, by CSS), as its bonuses say theirs.
+    const d20 = roll.validD20Roll ? breakdown?.querySelector(".tooltip-part:not(.constant-term) .total .label") : null;
+    if ( d20 && !d20.textContent.trim() ) d20.textContent = `d${roll.d20.faces}`;
     if ( !labels?.length || !breakdown ) return;
     const terms = roll.terms.filter(t => !(t instanceof OperatorTerm));
     if ( terms.length !== labels.length + 1 ) return; // The d20, then one term per part.

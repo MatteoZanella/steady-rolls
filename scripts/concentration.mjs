@@ -1,10 +1,13 @@
 /**
- * dnd5e's concentration prompt (Actor5e#challengeConcentration, after damage) with its save in
- * it: the save is rolled with the prompt as its origin, so dnd5e folds it in as it folds saves into
- * an item card; it takes the place of the prompt's button, with Break Concentration under it while
- * it failed. No second card.
+ * dnd5e's prompt cards: a concentration prompt (Actor5e#challengeConcentration, after damage) and
+ * a roll request (the /request enricher). Each check or save they ask for is the roll box it will
+ * become (roll-call.hbs), its caption from the start ("Concentration · DC 12"), the call where its
+ * total will land; for who can't roll it, waiting. A concentration save is rolled with the prompt
+ * as its origin, so dnd5e folds it in as it folds saves into an item card: it takes the place of
+ * its box, with Break Concentration under it while it failed. No second card.
  */
-import { TEMPLATES, attempt, named, summariesOn } from "./common.mjs";
+import { TEMPLATES, attempt, format, named, summariesOn } from "./common.mjs";
+import { CAPTION_ICONS, titleFrom } from "./modes.mjs";
 
 /** Whether a prompt asks for a concentration save. */
 function asksConcentration(prompt) {
@@ -30,7 +33,36 @@ export function withConcentrationResult(Base) {
   return named(Subclass, Base);
 }
 
-/** Prompt card data model whose concentration save folds into it. */
+/**
+ * A prompt's button as the roll box it asks for (roll-call.hbs), or null for one that isn't a check
+ * or a save (dnd5e's button stays). Its DC where dnd5e shows it (the prompt's challenge), and to
+ * who makes a concentration save (its own save shows it). A concentration save is made by the
+ * prompt's actor's owner: others wait for it; a broadcast request, by anyone, for their tokens.
+ * @this {PromptMessageData}
+ */
+function callOf(button) {
+  const concentration = button.type === "concentration";
+  const kind = (concentration || (button.type === "save")) ? "save" : (["check", "skill", "tool"].includes(button.type) ? "check" : null);
+  if ( !kind ) return null;
+  const actor = this.broadcast ? null : this.parent.getAssociatedActor();
+  const owner = !!actor?.isOwner;
+  const dc = (this.parent.shouldDisplayChallenge || (concentration && owner)) ? Number(button.dc) || null : null;
+  const system = { ability: button.ability, skill: button.skill, tool: button.tool, type: concentration ? "concentration" : null };
+  const [text, context] = titleFrom(kind, system, dc) ?? [];
+  if ( !text ) return null;
+  const label = [text, context].filter(Boolean).join(" · ");
+  const waits = concentration && !this.broadcast && !owner;
+  // A concentration save's bonus, for who observes the actor (its sheet shows it).
+  const bonus = (concentration && actor?.testUserPermission(game.user, "OBSERVER")) ? actor.system.attributes?.concentration?.save : null;
+  const badge = Number.isFinite(bonus) ? `${bonus < 0 ? "−" : "+"}${Math.abs(bonus)}` : null;
+  return {
+    kind, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge }, die: "fa-dice-d20",
+    label: format("STEADY_ROLLS.Roll.Call", { roll: label }),
+    waiting: waits ? format("STEADY_ROLLS.Roll.Waiting", { name: actor?.name ?? "" }) : null
+  };
+}
+
+/** Prompt card data model: its rolls as roll boxes; a concentration save folds into it. */
 export function withConcentrationSave(Base) {
   const roll = Base.metadata.actions.roll;
 
@@ -59,7 +91,7 @@ export function withConcentrationSave(Base) {
 
     /** @override */
     get rendersSummaries() {
-      return super.rendersSummaries || asksConcentration(this);
+      return super.rendersSummaries || (summariesOn() && asksConcentration(this));
     }
 
     /**
@@ -69,6 +101,10 @@ export function withConcentrationSave(Base) {
      */
     async _prepareContext(options) {
       const context = await super._prepareContext(options);
+      for ( const button of context.buttons ?? [] ) {
+        const call = callOf.call(this, this.buttons[button.index] ?? button);
+        if ( call ) button.call = { ...call, action: button.action, index: button.index };
+      }
       if ( !asksConcentration(this) || !summariesOn() ) return context;
       const saves = this.parent.getAssociatedRolls("save").filter(m => m.visible);
       if ( !saves.length ) return context;

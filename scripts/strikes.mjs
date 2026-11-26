@@ -11,7 +11,7 @@
  * `own` on damage with a card of its own.
  * dnd5e has no damage-to-attack link: its Damage button uses the latest attack.
  */
-import { DAMAGE_TYPES, MODULE_ID, TEMPLATES, attempt, hasDamage, isUsage, named, summariesOn, usageOf } from "./common.mjs";
+import { DAMAGE_TYPES, MODULE_ID, TEMPLATES, attempt, dropGroup, format, hasDamage, isUsage, named, summariesOn, tagIcon, typeStyle, usageOf } from "./common.mjs";
 import { diceLanded, releaseDice } from "./dice.mjs";
 import { redraw } from "./redraw.mjs";
 
@@ -44,10 +44,6 @@ const AGAIN_LABELS = {
   rollHealing: "STEADY_ROLLS.Again.healing"
 };
 
-/** A damage's tag icon, from its properties (rolled, or its item's before the roll): healing, magical or mundane. */
-function tagIcon(healing, properties) {
-  return healing ? "fa-heart" : (properties?.has("mgc") ? "fa-sparkles" : "fa-burst");
-}
 
 /** Number of an attack on its usage card. */
 function strikeNumber(attack) {
@@ -103,12 +99,26 @@ function openActions(host) {
   };
 }
 
+/**
+ * The latest strike number given out on this client, by usage card, and when: attacks made before
+ * the one before is created (a double click) are numbered apart. Only for a moment (NUMBERED_MS):
+ * past it, the card's attacks say (one deleted, or not created after all, gives its number back).
+ */
+const numbered = new Map();
+
+/** How long a number given out is held for an attack still being created. */
+const NUMBERED_MS = 5000;
+
 /** Number the attack, or link the damage to the latest attack, as the message is created. */
 export function onPreCreateMessage(message) {
   const usage = message.system?.origin;
   if ( !isUsage(usage) ) return;
   if ( (message.type === "attack") && (message.getFlag(MODULE_ID, "strike") === undefined) ) {
-    message.updateSource({ [`flags.${MODULE_ID}.strike`]: latestStrike(usage) + 1 });
+    const held = numbered.get(usage.id);
+    const reserved = (held && ((Date.now() - held.at) < NUMBERED_MS)) ? held.number : 0;
+    const number = Math.max(latestStrike(usage), reserved) + 1;
+    numbered.set(usage.id, { number, at: Date.now() });
+    message.updateSource({ [`flags.${MODULE_ID}.strike`]: number });
   }
   else if ( DAMAGE_TYPES.has(message.type) && !message.getFlag(MODULE_ID, "attack") ) {
     const latest = usage.getAssociatedRolls("attack").at(-1);
@@ -142,7 +152,9 @@ export function refreshCards(message, changes) {
     cards.add(usage);
     for ( const damage of usage.getAssociatedRolls("damage") ) cards.add(damage);
   }
-  if ( live ) {
+  // A roll made or deleted: the other strike cards (their buttons follow which attacks and rolls
+  // there are; a roll's own change reaches the card showing it, above).
+  if ( live && createdOrDeleted ) {
     for ( const attack of usage.getAssociatedRolls("attack") ) {
       if ( isStrikeCard(attack) && (attack.id !== message.id) ) cards.add(attack);
     }
@@ -233,26 +245,74 @@ async function renderSummaries(messages) {
  * then where the total goes, its types' icons and a die. It rolls it.
  */
 function takePendingRoll(context, host) {
+  if ( !summariesOn() ) return;
+  takePendingAttack(context, host);
   const groups = context.buttonGroups;
   const action = [DAMAGE_ACTION, "rollDamage", "rollHealing"].find(a => groups?.[a]?.entries.length === 1);
-  if ( !summariesOn() || !action ) return;
   const usage = usageOf(host);
   const activity = usage.getAssociatedActivity();
+  // Without its button (dnd5e gives it to the card's author only): waiting, if it is still to roll.
+  if ( !action ) return void (context.pendingRoll = waitingRoll(host, usage, activity));
   const healing = action === "rollHealing";
   const [button] = groups[action].entries;
-  delete groups[action];
-  if ( foundry.utils.isEmpty(groups) ) delete context.buttonGroups;
+  dropGroup(context, action);
+  context.pendingRoll = pendingRoll(host, usage, activity, healing, button);
+}
+
+/**
+ * A usage card's first attack still to roll, out of its button row, as the attack's box will be
+ * (pending-roll.hbs): its caption (its kind's icon, Attack), the call in its total's place; for who
+ * has no button (dnd5e gives it to the card's author), waiting. Only a single Attack button (a
+ * weapon with several modes keeps dnd5e's menu), and only before the first attack: then its again
+ * button stays in the row.
+ */
+function takePendingAttack(context, host) {
+  const usage = usageOf(host);
+  const activity = usage?.getAssociatedActivity();
+  if ( !isUsage(host) || (activity?.type !== "attack") || latestStrike(usage) ) return;
+  const group = context.buttonGroups?.rollAttack;
+  const button = (group?.entries.length === 1) ? group.entries[0] : null;
+  if ( group && (!button || ("steadyRollsAgain" in (button.dataset ?? {}))) ) return;
+  if ( button ) dropGroup(context, "rollAttack");
+  const name = game.i18n.localize("DND5E.Attack");
+  const label = activity.getActionLabel?.()?.join(" · ") || name;
+  context.pendingAttack = {
+    ...button, kind: "attack", host: host.id, usage: usage.id, die: "fa-dice-d20",
+    caption: {
+      icon: ATTACK_ICONS[attackKind(activity)], text: name, label,
+      // Its bonus to hit, for who observes the attacker (its sheet shows it): a monster's is its stat block's.
+      badge: usage.getAssociatedActor?.()?.testUserPermission(game.user, "OBSERVER") ? (activity.labels?.toHit || null) : null
+    },
+    label: format("STEADY_ROLLS.Roll.Call", { roll: name }),
+    waiting: (!button || button.hidden) ? game.i18n.localize("STEADY_ROLLS.Roll.Pending") : null
+  };
+}
+
+/** A card's damage or healing still to roll, as pending-roll.hbs draws it: its button's (dnd5e's), or waiting without one. */
+function pendingRoll(host, usage, activity, healing, button = null) {
   const config = healing ? CONFIG.DND5E.healingTypes : CONFIG.DND5E.damageTypes;
   const parts = healing ? [activity?.healing].filter(Boolean) : (activity?.damage?.parts ?? []);
   const types = [...new Set(parts.flatMap(part => [...(part.types ?? [])]))]
-    .map(key => ({ label: config[key]?.label, src: config[key]?.icon, color: config[key]?.color?.css }))
+    .map(key => ({ label: config[key]?.label, src: config[key]?.icon, style: typeStyle(key, config[key]?.color?.css) }))
     .filter(type => type.src).slice(0, SHOWN_TYPES);
-  context.pendingRoll = {
-    ...button, host: host.id, usage: usage.id, types,
-    // A spell's item is magical too (dnd5e adds "mgc" to its properties), and so its rolls.
-    icon: tagIcon(healing, activity?.item?.system.properties),
-    text: game.i18n.localize(`STEADY_ROLLS.Pending.${healing ? "healing" : "damage"}`)
+  // A spell's item is magical too (dnd5e adds "mgc" to its properties), and so its rolls.
+  const properties = activity?.item?.system.properties;
+  const label = game.i18n.localize(`STEADY_ROLLS.Pending.${healing ? "healing" : "damage"}`);
+  const name = game.i18n.localize(healing ? "DND5E.HEAL.FIELDS.healing.label" : "DND5E.Damage");
+  const tag = { icon: tagIcon(healing, properties), label: name };
+  return {
+    ...button, host: host.id, usage: usage.id, types, label, die: "fa-dice-d6", tag, text: name,
+    // Who can't roll it: waiting for it.
+    waiting: (!button || button.hidden) ? game.i18n.localize("STEADY_ROLLS.Roll.Pending") : null
   };
+}
+
+/** For who has no button to roll it: a card's damage or healing, while still to roll; null otherwise. */
+function waitingRoll(host, usage, activity) {
+  const healing = !hasDamage(activity) && !!activity?.healing;
+  if ( !hasDamage(activity) && !healing ) return null;
+  if ( rollsOf(host).some(m => DAMAGE_TYPES.has(m.type)) ) return null;
+  return pendingRoll(host, usage, activity, healing);
 }
 
 /** Usage card: buttons below the rolls, "again" once used; shows only its own rolls. */
@@ -273,7 +333,9 @@ export function withStrikeUsage(Base) {
       const context = await super._prepareContext(options);
       if ( context.summaries ) {
         const shown = new Set(rollsOf(this.parent).map(m => m.id));
-        context.summaries = context.summaries.filter(s => shown.has(s.id));
+        // In the order they are made in play, not rolled: the attack, the others, then the damage.
+        const rank = s => ({ attack: 0, damage: 2, healing: 2 }[game.messages.get(s.id)?.type] ?? 1);
+        context.summaries = context.summaries.filter(s => shown.has(s.id)).sort((a, b) => rank(a) - rank(b));
       }
       if ( !context.content ) takePendingRoll(context, this.parent);
       return context;
@@ -392,12 +454,12 @@ export function withOwnCard(Base) {
       }
       const healing = this.parent.type === "healing";
       const label = game.i18n.localize(healing ? "DND5E.HEAL.FIELDS.healing.label" : "DND5E.Damage");
-      // Magical damage is its icon, sparkles instead of a burst, and named in its tooltip; other properties in words.
+      // Magical damage is its icon, a sparkle instead of a burst, and named in its tooltip; other properties in words.
       const magicLabel = CONFIG.DND5E.itemProperties?.mgc?.label;
       const magical = !healing && rolled.has("mgc");
       const properties = (context.rows?.properties?.entries ?? []).map(e => e.label).filter(l => !magical || (l !== magicLabel));
       context.tag = {
-        icon: tagIcon(healing, rolled),
+        icon: tagIcon(healing, rolled), text: label,
         label: magical ? `${label} · ${magicLabel}` : label, context: properties.join(" · ")
       };
       const types = damageTypes(context.isPrivate ? [] : (context.parts ?? []));
@@ -420,7 +482,7 @@ export function withOwnCard(Base) {
 function damageTypes(parts) {
   const types = new Map();
   for ( const part of parts ) {
-    const type = types.get(part.type) ?? { total: 0, label: part.label, src: part.config?.icon, color: part.config?.color?.css };
+    const type = types.get(part.type) ?? { total: 0, label: part.label, src: part.config?.icon, style: typeStyle(part.type, part.config?.color?.css) };
     type.total += part.total;
     types.set(part.type, type);
   }

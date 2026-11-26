@@ -1,20 +1,14 @@
 {{!-- Damage or healing inside its card, as a section of it. Context: DamageMessageData#_prepareContext. --}}
 {{#if onSave}}
-<p class="supplement"><strong>{{ localize "DND5E.SAVE.OnSave" }}</strong> {{ onSave }}</p>
+<p class="supplement steady-rolls-on-save"><strong>{{ localize "DND5E.SAVE.OnSave" }}</strong> {{ onSave }}</p>
 {{/if}}
 
 {{!-- The roll's row: its tag (magical or mundane), then the icon of each type, tinted with its colour, by the total. --}}
 <section class="icon-row steady-rolls-roll">
     {{> "modules/steady-rolls/templates/tag.hbs" tag }}
+    {{#if tag.text}}<span class="steady-rolls-tag-text">{{ tag.text }}</span>{{/if}}
     <button type="button" class="dice-roll" {{ disabled isPrivate }}>
-        <span class="steady-rolls-types">
-            {{#each types.shown}}
-            <span class="steady-rolls-type" style="--sr-type: {{ color }}" role="img" aria-label="{{ label }}" data-tooltip>
-                <dnd5e-icon src="{{ src }}" inert></dnd5e-icon>
-            </span>
-            {{/each}}
-            {{#if (gt types.more 0)}}<span class="steady-rolls-more">+{{ types.more }}</span>{{/if}}
-        </span>
+        {{> "modules/steady-rolls/templates/types.hbs" types }}
         <span class="result">
             <strong class="total">{{ ifThen isPrivate "?" total }}</strong>
         </span>

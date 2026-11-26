@@ -10,7 +10,7 @@
  * and dnd5e's critical dice (altered counts, copies) carry the tag of their source. Rolls whose
  * dice cannot be tracked (pools, functions, random counts) are not rebuilt.
  */
-import { DAMAGE_TYPES, MODULE_ID, ownIn } from "./common.mjs";
+import { DAMAGE_TYPES, MODULE_ID, memoOf, ownIn } from "./common.mjs";
 import { diceSoNiceHides, isPlaying, isRolling, throwDice } from "./dice.mjs";
 
 /** Term option holding a damage die's position in the formula before critical scaling. */
@@ -349,12 +349,14 @@ export function breakdownsOf(root, own) {
 }
 
 /**
- * Where each result of a message is shown in its breakdowns. dnd5e builds the breakdown data
- * from the rolls (grouping damage by type); it is built again here from copies whose results
- * carry codes, so each code lands on the item dnd5e shows for that result.
- * @returns {{ item: HTMLElement, part: HTMLElement, roll: number, key: string, index: number, first: boolean }[]}
+ * Where each result of a message's rolls lands in a breakdown, as dnd5e builds it (grouping damage by
+ * type): results coded, read back by locateResults. The same for every render of the same rolls, so
+ * kept in the message's memory until its rolls change (Foundry makes them anew on any change).
+ * @returns {{ where: object[], parts: object[][][] }}
  */
-export function locateResults(message, root, own) {
+function layoutOf(message) {
+  const memo = memoOf(message);
+  if ( memo.layout?.rolls === message.rolls ) return memo.layout;
   const where = [];
   const copies = message.rolls.map((roll, i) => {
     const copy = roll.constructor.fromData(foundry.utils.deepClone(roll.toJSON()));
@@ -371,6 +373,17 @@ export function locateResults(message, root, own) {
     ? [(CONFIG.DND5E.aggregateDamageDisplay ? dnd5e.dice.aggregateDamageRolls(copies) : copies)
       .map(roll => roll.aggregateTerms().dice)]
     : copies.map(roll => roll.dice.map(die => die.getTooltipData().rolls));
+  return (memo.layout = { rolls: message.rolls, where, parts });
+}
+
+/**
+ * Where each result of a message is shown in its breakdowns. dnd5e builds the breakdown data
+ * from the rolls (grouping damage by type); it is built again here from copies whose results
+ * carry codes, so each code lands on the item dnd5e shows for that result.
+ * @returns {{ item: HTMLElement, part: HTMLElement, roll: number, key: string, index: number, first: boolean }[]}
+ */
+export function locateResults(message, root, own) {
+  const { where, parts } = layoutOf(message);
   const breakdowns = breakdownsOf(root, own);
   const found = [];
   parts.forEach((rolls, i) => {

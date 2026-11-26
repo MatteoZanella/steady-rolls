@@ -245,7 +245,7 @@ describe("critical damage", () => {
 describe("roll card titles", () => {
   const titled = (type, system) => ({ type, system });
 
-  it("names the ability, short, then what the test is for", async () => {
+  it("names the ability, short, then what the test is for; a save by the ability's full name", async () => {
     const { titleOf } = await load();
     CONFIG.DND5E.skills = { acr: { label: "Acrobatics" } };
     const named = (kind, ability) => `STEADY_ROLLS.Title.${kind} ${JSON.stringify({ ability })}`;
@@ -257,8 +257,9 @@ describe("roll card titles", () => {
     expect(titleOf(titled("save", { type: "death" }))).toEqual(["STEADY_ROLLS.Title.death", null]);
     // Its DC, where dnd5e shows it.
     const save = { ...titled("save", { ability: "str" }), rolls: [{ options: { target: 13 } }] };
-    expect(titleOf(save)).toEqual([named("save", "Str"), null]);
-    expect(titleOf({ ...save, shouldDisplayChallenge: true })).toEqual([named("save", "Str"), "DND5E.AbbreviationDC 13"]);
+    const strength = CONFIG.DND5E.abilities.str.label;
+    expect(titleOf(save)).toEqual([named("save", strength), null]);
+    expect(titleOf({ ...save, shouldDisplayChallenge: true })).toEqual([named("save", strength), "DND5E.AbbreviationDC 13"]);
     expect(titleOf({ ...save, system: { type: "concentration" }, shouldDisplayChallenge: true })).toEqual(["DND5E.Concentration", "DND5E.AbbreviationDC 13"]);
   });
 

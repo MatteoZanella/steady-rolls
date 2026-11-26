@@ -24,8 +24,12 @@ import { MODULE_ID } from "./common.mjs";
 /** Cards to draw again, by id, with why. */
 const queued = new Map();
 
+/** Batches under way (holding): while any runs, the queue waits. */
+let held = 0;
+
 /** Draw the queued cards, each once. */
 const flush = foundry.utils.debounce(() => {
+  if ( held ) return;
   const cards = [...queued];
   queued.clear();
   for ( const [id, why] of cards ) {
@@ -35,6 +39,19 @@ const flush = foundry.utils.debounce(() => {
     ui.chat?.updateMessage(message);
   }
 }, 0);
+
+/**
+ * Run a batch of changes (an Apply to every target, an Undo all), the cards they touch drawn once
+ * after it, not after each change (each target's update would draw them again).
+ */
+export async function holding(task) {
+  held++;
+  try { return await task(); }
+  finally {
+    held--;
+    if ( !held ) flush();
+  }
+}
 
 /**
  * Draw a card again, once, after the change being handled.
@@ -56,13 +73,13 @@ export function redraw(message, why) {
 /**
  * What a target's row or pill can show of its actor, by the data it is drawn from (an actor's
  * path, or an effect's change key, by its start):
- * - amount: what it takes, by its defences (resistances, immunities, vulnerabilities);
+ * - amount: what it takes, by its defences (resistances, immunities, vulnerabilities, a damage threshold);
  * - ac: its armor class against an attack, and whether it changed since (armor.mjs);
  * - hp: the hit points the damage leaves it (the GM's drawer);
  * - access: the user's permission on it (row or pill, and its actions: access.mjs).
  */
 export const SHOWN = {
-  amount: ["system.traits"],
+  amount: ["system.traits", "system.attributes.hp.dt"],
   ac: ["system.attributes.ac", "system.abilities"],
   hp: ["system.attributes.hp"],
   access: ["ownership"]

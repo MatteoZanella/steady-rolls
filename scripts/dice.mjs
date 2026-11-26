@@ -8,6 +8,7 @@
 import { MODULE_ID, attempt, hasDamage, isUsage, memoOf, ownIn } from "./common.mjs";
 import { fastForward } from "./settings.mjs";
 import { SAVE_ROLLS_QUERY } from "./rebuild.mjs";
+import { redraw } from "./redraw.mjs";
 
 /** Rolls masked while their dice roll. Recharges are left out: their flavor tells the result. */
 const MASKED_TYPES = new Set(["attack", "check", "save", "damage", "healing", "generic", "hitDie", "hitPoints"]);
@@ -45,7 +46,17 @@ export function markRolling(message) {
  * and the totals they make are spinners.
  */
 export function maskRolling(message, root, own = null) {
-  if ( !isRolling(message) ) return;
+  const memo = memoOf(message);
+  if ( !isRolling(message) ) {
+    clearTimeout(memo.unmask);
+    return void delete memo.unmask;
+  }
+  // Should its mark never be cleared (the rolling client left, no GM to clear it), drawn again once
+  // it expires, revealed: never left masked until something else redraws it.
+  memo.unmask ??= setTimeout(() => {
+    delete memo.unmask;
+    redraw(message, "its rolling mark expired");
+  }, Math.max(0, MAX_AGE - (game.time.serverTime - message.getFlag(MODULE_ID, "rolling"))) + 100);
   const mine = selector => ownIn(root, selector, own);
   const buttons = mine("button.dice-roll");
   const changed = buttons.filter(b => b.matches("[data-steady-rolls-changed]"));

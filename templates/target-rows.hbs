@@ -20,7 +20,7 @@
     On a save card, the Save button; then Apply. Context: targetList.
 --}}
 {{#with targetList}}
-<div class="steady-rolls-targets">
+<div class="steady-rolls-targets" {{#if caption}}data-steady-rolls-saves{{/if}}>
     <div class="steady-rolls-caption">
         {{#if caption}}
         {{#if caption.icon}}<i class="fa-solid {{ caption.icon }}" inert></i>{{/if}}<span {{#if caption.tooltip}}data-tooltip="{{ caption.tooltip }}"{{/if}}>{{ caption.label }}</span>{{#if caption.context}}<span class="steady-rolls-context">{{ caption.context }}</span>{{/if}}
@@ -36,7 +36,7 @@
     </div>
     {{#each rows}}
     <div class="steady-rolls-target" data-key="{{ key }}" data-name="{{ name }}" data-access="{{ access }}"
-         {{#if outcome}}data-outcome="{{ outcome }}"{{/if}} {{#if target}}data-target{{/if}}>
+         {{#if outcome}}data-outcome="{{ outcome }}"{{/if}}>
         <span class="steady-rolls-who"><img class="steady-rolls-avatar" src="{{ img }}" alt=""></span>
         <span class="steady-rolls-name" data-tooltip="{{ name }}">
             <span>{{ name }}</span><span class="steady-rolls-defences"></span>
@@ -47,13 +47,13 @@
             {{#if html}}
             <div class="card-summary" data-message-id="{{ id }}" data-target-uuid="{{ key }}">{{{ html }}}</div>
             {{else if private}}
-            <span class="steady-rolls-private" aria-label="{{ localize "STEADY_ROLLS.Save.Private" }}" data-tooltip>?</span>
+            <span class="steady-rolls-private" role="img" aria-label="{{ localize "STEADY_ROLLS.Save.Private" }}" data-tooltip>?</span>
             {{else if pending}}
             {{#if owner}}
             {{#with ../saveButtons.[0]}}
             <button type="button" class="steady-rolls-quiet steady-rolls-save" data-steady-rolls-save="{{ ../key }}"
-                    data-tooltip aria-label="{{ ../../saveLabel }}" {{> saveAction }}>
-                <i class="fa-solid fa-dice-d20" inert></i><span>{{ localize "DND5E.Roll" }}</span>
+                    data-tooltip aria-label="{{ ../../saveLabel }}: {{ ../name }}" {{> saveAction }}>
+                <i class="fa-regular fa-dice-d20" inert></i><span>{{ localize "DND5E.Roll" }}</span>
             </button>
             {{/with}}
             {{else}}
@@ -87,7 +87,7 @@
                 {{#if ../canEdit}}
                 <button type="button" class="steady-rolls-quiet steady-rolls-remove"
                         aria-label="{{ localize "STEADY_ROLLS.Targets.Remove" name=name }}" data-tooltip>
-                    <i class="fa-solid fa-xmark" inert></i>
+                    <i class="fa-solid fa-trash" inert></i>
                 </button>
                 {{/if}}
             </span>
@@ -109,7 +109,7 @@
 {{#each saveButtons}}
 <div class="card-buttons steady-rolls-save-roll">
     <button type="button" data-tooltip aria-label="{{ ../saveLabel }}" {{> saveAction }}>
-        <i class="fa-solid fa-dice-d20" inert></i>
+        <i class="fa-regular fa-dice-d20" inert></i>
         <span class="steady-rolls-for"></span>
     </button>
 </div>

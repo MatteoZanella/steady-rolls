@@ -1,22 +1,12 @@
 {{!--
-    A roll still to make (the card's damage or healing), where it will show, drawn as its row will
-    be, empty: its tag's icon, what to do ("Roll damage"), then at the end, where the total goes,
-    its types' icons and a die. Its action is dnd5e's button's, for the card it sits on.
-    Context: pendingRoll.
+    A roll still to make on a card, where it will show, as its row will be (roll-call.hbs): its first
+    attack (strikes.mjs takePendingAttack), before its rolls, or its damage or healing, after them:
+    its tag (magical, mundane, healing), its types' icons and the call. Its action is dnd5e's
+    button's, for the card it sits on. Before the attack, the damage is a later step (`later`: not
+    the primary). Context: { roll: pendingAttack or pendingRoll, later }.
 --}}
-{{#with pendingRoll}}
-<div class="steady-rolls-pending" data-message-id="{{ usage }}" data-steady-rolls-host="{{ host }}">
-    <button type="button" {{ dnd5e-dataset dataset }} data-action="{{ action }}" data-index="{{ index }}">
-        <i class="fa-solid {{ icon }}" inert></i>
-        <span class="steady-rolls-pending-text">{{ text }}</span>
-        <span class="steady-rolls-types">
-            {{#each types}}
-            <span class="steady-rolls-type" style="--sr-type: {{ color }}" role="img" aria-label="{{ label }}" data-tooltip>
-                <dnd5e-icon src="{{ src }}" inert></dnd5e-icon>
-            </span>
-            {{/each}}
-        </span>
-        <i class="fa-solid fa-dice-d6 steady-rolls-pending-die" inert></i>
-    </button>
+{{#if roll}}
+<div class="steady-rolls-pending" data-message-id="{{ roll.usage }}" data-steady-rolls-host="{{ roll.host }}">
+    {{#with roll}}{{> "modules/steady-rolls/templates/roll-call.hbs" later=../later }}{{/with}}
 </div>
-{{/with}}
+{{/if}}

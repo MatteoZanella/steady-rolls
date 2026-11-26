@@ -77,10 +77,11 @@ export function decorateRolls(message, root, own = null) {
     const shown = critical && (!rolling || switched);
     // A critical not shown yet can't be switched off: the toggle would say off, and do it.
     const toggle = switchesCritical(message)
-      ? modeButton("fa-explosion", blocked ? needsGM("DND5E.Critical") : "DND5E.Critical", shown,
+      ? modeButton(null, blocked ? needsGM("DND5E.Critical") : "DND5E.Critical", shown,
         (critical && !shown) ? null : act(() => setCritical(message, !critical)))
-      : isFixed(message) ? modeButton("fa-explosion", "STEADY_ROLLS.CriticalFixed", shown) : null;
+      : isFixed(message) ? modeButton(null, "STEADY_ROLLS.CriticalFixed", shown) : null;
     toggle?.classList.add("critical");
+    toggle?.append(critText());
     if ( toggle ) onBar(buttons[0], toggle);
   }
   showResist(message, root, own, buttons[0]);
@@ -203,7 +204,7 @@ async function setResisted(message, resisted) {
 }
 
 /**
- * A critical damage shows the critical's star instead of dnd5e's Critical tag: the toggle for
+ * A critical damage shows "Crit" instead of dnd5e's Critical tag: the toggle for
  * users who can switch it, otherwise the symbol alone. Hidden while the dice roll, as it would
  * tell the attack's crit.
  */
@@ -211,7 +212,14 @@ function showCritical(message, root, own, button) {
   ownIn(root, ".pill.critical", own).forEach(p => p.remove());
   if ( !button || !message.rolls[0]?.isCritical || isRolling(message) ) return;
   if ( (canChange(message) || waitsForGM(message)) && (switchesCritical(message) || isFixed(message)) ) return;
-  onBar(button, badge("fa-explosion", game.i18n.localize("DND5E.Critical"), "steady-rolls-mode critical"));
+  const crit = labelled(element("span", "steady-rolls-mode critical", { role: "img" }), game.i18n.localize("DND5E.Critical"));
+  crit.append(critText());
+  onBar(button, crit);
+}
+
+/** A critical's face: "Crit" in words, a chip by the total (clearer than a symbol), gold when on. */
+function critText() {
+  return element("span", "", { textContent: game.i18n.localize("STEADY_ROLLS.Crit"), inert: true });
 }
 
 /** While new dice roll after a switch or reroll, mark their results in the breakdown (`data-steady-rolls-new`). */
@@ -320,7 +328,7 @@ function onBar(button, ...toggles) {
  * header's flavor). A death save shows its tally where controls go.
  */
 function frame(message, button, root, own, index) {
-  const row = button.closest(".icon-row");
+  const row = button.closest(".icon-row") ?? boxed(button);
   if ( !row ) return;
   row.classList.add("steady-rolls-roll");
   if ( ["attack", "check", "save"].includes(message.type) ) row.dataset.steadyRollsD20 = message.type;
@@ -353,23 +361,90 @@ function frame(message, button, root, own, index) {
  * @returns {[string, string?]|null}
  */
 export function titleOf(message) {
-  const { abilities, skills } = CONFIG.DND5E;
-  const system = message.system ?? {};
+  if ( message.type === "hitDie" ) return hitDiceTitle(message.rolls ?? []);
   const target = message.rolls?.[0]?.options?.target;
-  const dc = (Number.isFinite(target) && seesChallenge(message)) ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${target}` : null;
-  const titled = (name, detail = null) => [name, [detail, dc].filter(Boolean).join(" · ") || null];
-  if ( message.type === "save" ) {
+  return titleFrom(message.type, message.system ?? {}, seesChallenge(message) ? target : null);
+}
+
+/**
+ * Hit dice's title: "Hit dice", and what was rolled, by die ("3d10", "2d10 + 1d8"); the box's total
+ * is what they healed (collapseHitDice).
+ */
+function hitDiceTitle(rolls) {
+  const counts = new Map();
+  for ( const die of rolls.flatMap(roll => roll.dice ?? []) ) counts.set(die.faces, (counts.get(die.faces) ?? 0) + (die.number ?? 1));
+  const dice = [...counts].map(([faces, number]) => `${number}d${faces}`).join(" + ");
+  return [game.i18n.localize("STEADY_ROLLS.Title.hitDie"), dice || null];
+}
+
+/**
+ * Hit dice on one card (hitdice.mjs): one roll box, its total what they all healed, their
+ * breakdowns one after another in it. dnd5e draws a box per roll: the first takes the others'
+ * breakdowns and the sum, and they go. Run once every roll is decorated: each die keeps its reroll,
+ * and a die still rolling keeps the total masked (the sum would tell it).
+ */
+export function collapseHitDice(message, root, own = null) {
+  if ( (message.type !== "hitDie") || (message.rolls.length < 2) ) return;
+  const rows = ownIn(root, ".steady-rolls-roll", own);
+  const [first, ...rest] = rows;
+  const button = first?.querySelector("button.dice-roll");
+  const tooltip = first?.querySelector(".roll-breakdown .dice-tooltip");
+  if ( !button || !tooltip ) return;
+  const rolling = rows.map(row => row.querySelector("button.dice-roll.steady-rolls-rolling")).find(Boolean);
+  for ( const row of rest ) {
+    tooltip.append(...(row.querySelector(".roll-breakdown .dice-tooltip")?.children ?? []));
+    row.remove();
+  }
+  const total = button.querySelector(".total");
+  if ( rolling ) {
+    button.classList.add("steady-rolls-rolling");
+    button.setAttribute("aria-busy", "true");
+    total?.replaceChildren(...(rolling.querySelector(".total")?.cloneNode(true).childNodes ?? []));
+  }
+  else if ( total ) total.textContent = String(message.rolls.reduce((sum, roll) => sum + (roll.total ?? 0), 0));
+}
+
+/**
+ * A d20 test's title from what it is, rolled or still to roll (a prompt's button, a save in a list):
+ * `kind` "check" or "save"; `system` its ability, skill, tool and type ("death", "concentration",
+ * "initiative"); `dc` the DC this user may see, or null. As titleOf.
+ * @returns {[string, string?]|null}
+ */
+export function titleFrom(kind, system, dc = null) {
+  const { skills } = CONFIG.DND5E;
+  const shown = Number.isFinite(dc) ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null;
+  const titled = (name, detail = null) => [name, [detail, shown].filter(Boolean).join(" · ") || null];
+  if ( kind === "save" ) {
     if ( system.type === "death" ) return titled(game.i18n.localize("STEADY_ROLLS.Title.death"));
     if ( system.type === "concentration" ) return titled(game.i18n.localize("DND5E.Concentration"));
   }
   const ability = abbreviation(system.ability);
-  if ( !ability || !["check", "save"].includes(message.type) ) return null;
-  const detail = (message.type === "save") ? null
+  if ( !ability || !["check", "save"].includes(kind) ) return null;
+  const detail = (kind === "save") ? null
     : system.skill ? skills[system.skill]?.label
     : system.tool ? dnd5e.documents.Trait.keyLabel(system.tool, { trait: "tool" })
     : (system.type === "initiative") ? game.i18n.localize("DND5E.Initiative") : null;
   if ( detail ) return titled(ability, detail);
-  return titled(game.i18n.format(`STEADY_ROLLS.Title.${message.type}`, { ability }));
+  // A save by the ability's full name ("Constitution save"): short, "Con save" read as a word of its own.
+  const named = (kind === "save") ? (game.i18n.localize(CONFIG.DND5E.abilities[system.ability]?.label ?? "") || ability) : ability;
+  return titled(game.i18n.format(`STEADY_ROLLS.Title.${kind}`, { ability: named }));
+}
+
+/** Caption icons of rolls by kind (the attack's is set by strikes.mjs): d20 tests, hit dice and hit points. */
+export const CAPTION_ICONS = { check: "fa-dice-d20", save: "fa-shield-heart", hitDie: "fa-heart-pulse", hitPoints: "fa-heart-pulse" };
+
+/**
+ * A roll dnd5e draws bare on its card (a hit die, hit points, a recharge: its button and breakdown
+ * straight in the content), put in a roll box as every other roll, so it gets its caption and bar.
+ * Null for a roll in anything else.
+ */
+function boxed(button) {
+  if ( !button.parentElement?.matches(".message-content") ) return null;
+  const row = element("section", "icon-row");
+  const breakdown = button.nextElementSibling?.matches(".roll-breakdown") ? button.nextElementSibling : null;
+  button.before(row);
+  row.append(button, ...(breakdown ? [breakdown] : []));
+  return row;
 }
 
 /** An ability's abbreviation, capitalized (dnd5e's are lower case: "dex"). */
@@ -377,9 +452,6 @@ export function abbreviation(key) {
   const label = CONFIG.DND5E.abilities[key]?.abbreviation;
   return label ? game.i18n.localize(label).capitalize() : null;
 }
-
-/** Caption icons of d20 tests by kind (the attack's is set by strikes.mjs). */
-const CAPTION_ICONS = { check: "fa-dice-d20", save: "fa-shield-heart" };
 
 /**
  * A roll's caption, the first line of its box: its kind's icon, its name, then its detail and DC,

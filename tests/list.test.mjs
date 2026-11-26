@@ -186,36 +186,45 @@ describe("a card's target list", () => {
     ]);
   });
 
-  it("opens a target's drawer from its row: a multiplier set by hand is final, its defences not counted; Auto again", async () => {
+  it("opens a target's drawer from its row: the multiplier is the outcome alone, its defences still counted; Auto again", async () => {
     game.user.isGM = true;
     const tough = token("tough", { resistant: true });
     const { cell, row, html } = await card({ tokens: [tough] });
     const press = selector => html.querySelector(selector).click();
-    const counted = () => [row(tough, ".steady-rolls-defences .steady-rolls-defence"), html.querySelector(".steady-rolls-source")]
-      .map(node => !node.matches(".off"));
+    const counted = () => [!!row(tough, ".steady-rolls-defences .steady-rolls-defence"), !html.querySelector(".steady-rolls-source").matches(".off")];
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true);
     press(".steady-rolls-target");
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(false);
     expect(html.querySelector(".steady-rolls-hp").textContent).toBe("DND5E.HP 30 → 16"); // For the GM.
     expect(counted()).toEqual([true, true]);
+    expect(html.querySelector(".steady-rolls-drawer .steady-rolls-resolves").textContent).toBe("×1"); // On Auto, what it comes to: a hit's ×1.
     press('.steady-rolls-drawer .multiplier-button[value="2"]');
-    expect(cell(tough).textContent).toBe("×256"); // What was rolled, times 2: its resistance not counted.
-    expect(counted()).toEqual([false, false]); // Still shown, grey.
+    expect(cell(tough).textContent).toBe("28"); // What was rolled, times 2, halved by its resistance.
+    expect(cell(tough).querySelector(".steady-rolls-amount").dataset.tooltip).toContain("STEADY_ROLLS.Amount.Set"); // Set by hand: marked, said on hover.
+    expect("steadyRollsSet" in cell(tough).querySelector(".steady-rolls-amount").dataset).toBe(true);
+    expect(counted()).toEqual([true, true]);
     press('.steady-rolls-drawer .multiplier-button[value=""]');
     expect(cell(tough).textContent).toBe("14");
-    expect(counted()).toEqual([true, true]);
     press(".steady-rolls-name");
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true);
   });
 
-  it("shows defences in the drawer, not as buttons: they are dnd5e's, counted by Auto", async () => {
+  it("lets who may apply bypass a defence on its own, and count it again, whatever the multiplier", async () => {
     game.user.isGM = true;
-    const warded = token("warded", { immune: ["poison"], resistant: true });
-    const { html } = await card({ tokens: [warded] });
+    const tough = token("tough", { resistant: true });
+    const { cell, row, html } = await card({ tokens: [tough] });
     html.querySelector(".steady-rolls-target").click(); // Its drawer.
-    const sources = [...html.querySelectorAll(".steady-rolls-source")];
-    expect(sources.map(s => s.tagName)).toEqual(["SPAN", "SPAN"]);
-    expect(sources.every(s => s.dataset.tooltip)).toBe(true); // Why each counts or not.
+    const source = () => html.querySelector(".steady-rolls-drawer .steady-rolls-source");
+    expect(source().tagName).toBe("BUTTON");
+    expect(source().dataset.tooltip).toBeTruthy(); // Why it counts, and what a click does.
+    source().click();
+    expect(cell(tough).textContent).toBe("28"); // Its resistance bypassed: what was rolled.
+    expect(source().matches(".off")).toBe(true);
+    expect(row(tough, ".steady-rolls-defences .steady-rolls-defence")).toBeNull(); // The row shows what counts.
+    html.querySelector('.steady-rolls-drawer .multiplier-button[value="2"]').click();
+    expect(cell(tough).textContent).toBe("56"); // Still bypassed under another multiplier.
+    source().click();
+    expect(cell(tough).textContent).toBe("28");
   });
 
   it("leaves an amount out with a click on it, as ×0 set by hand (0, nothing to apply), and puts it back to Auto", async () => {
@@ -226,7 +235,8 @@ describe("a card's target list", () => {
     const pressed = () => [...html.querySelectorAll(".steady-rolls-drawer .multiplier-button")].filter(b => b.ariaPressed === "true").map(b => b.value);
     expect(pressed()).toEqual([""]); // Auto.
     amount().click();
-    expect([cell(hit).textContent, (amount().dataset.steadyRollsState === "nothing")]).toEqual(["×00", true]); // Its chip says why 0.
+    expect([cell(hit).textContent, (amount().dataset.steadyRollsState === "nothing")]).toEqual(["0", true]);
+    expect("steadyRollsSet" in amount().dataset).toBe(true); // Marked as set by hand: why 0, in its tooltip.
     expect(pressed()).toEqual(["0"]);
     expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true); // Not the drawer.
     expect(apply()?.querySelector("button")?.disabled ?? true).toBe(true); // Nothing to give.
@@ -323,7 +333,7 @@ describe("a card's target list", () => {
     expect(cell(missed).querySelector(".steady-rolls-changed")).toBeNull(); // Not "would now take 0".
   });
 
-  it("stacks a target's effects past two: those it gets, three then how many more; a toggle for all, each its pill in the drawer", async () => {
+  it("stacks a target's effects past two: those it gets, three as three, more as two and how many more; a click opens the drawer, each its pill there", async () => {
     game.user.isGM = true;
     const hit = token("hit");
     const effects = ["a", "b", "c", "d"].map(id => ({ ...SLOWED, id, uuid: `Item.spell.ActiveEffect.${id}`, name: id, img: `${id}.webp` }));
@@ -331,23 +341,19 @@ describe("a card's target list", () => {
     await vi.waitFor(() => expect(row(hit, ".steady-rolls-effect-stack")).not.toBeNull());
     const stack = () => row(hit, ".steady-rolls-effect-stack");
     const images = () => [...stack().querySelectorAll("img")].map(i => i.getAttribute("src"));
-    expect(images()).toEqual(["a.webp", "b.webp", "c.webp"]);
-    expect(stack().querySelector(".steady-rolls-fx-more").textContent).toBe("+1");
-    expect(stack().ariaPressed).toBe("true"); // A hit gets them all.
+    expect(images()).toEqual(["a.webp", "b.webp"]);
+    expect(stack().querySelector(".steady-rolls-fx-more").textContent).toBe("+2");
+    expect(stack().hasAttribute("aria-pressed")).toBe(false); // Not a toggle.
     expect(row(hit, ".steady-rolls-marks > .steady-rolls-effect")).toBeNull();
-    const pills = row(hit, ".steady-rolls-drawer").querySelectorAll(".steady-rolls-effect-pill");
+    const drawer = row(hit, ".steady-rolls-drawer");
+    const pills = drawer.querySelectorAll(".steady-rolls-effect-pill");
     expect(pills).toHaveLength(4);
-    // One left out: the stack shows the others, in order; a click gives them all again.
+    // One left out: the stack shows the three it gets, in order, as three.
     pills[1].click();
     await vi.waitFor(() => expect(images()).toEqual(["a.webp", "c.webp", "d.webp"]));
-    expect(stack().ariaPressed).toBe("false");
-    stack().click();
-    await vi.waitFor(() => expect(stack().ariaPressed).toBe("true"));
-    // Pressed, it leaves them all out: their faces, faded, and the stack dashed.
-    stack().click();
-    await vi.waitFor(() => expect(stack().dataset.steadyRollsState).toBe("nothing"));
-    expect(images()).toEqual(["a.webp", "b.webp", "c.webp"]);
-    expect(stack().querySelectorAll(".steady-rolls-fx[data-steady-rolls-state=nothing]")).toHaveLength(3);
+    expect(stack().querySelector(".steady-rolls-fx-more")).toBeNull();
+    // A click on the stack opens the row's drawer.
+    expect(stack().matches("[data-steady-rolls-drawer]")).toBe(true);
   });
 
   it("is drawn again only for what its rows show of an actor that changed: not a Legendary Resistance spent, an item's uses, an effect's duration", async () => {

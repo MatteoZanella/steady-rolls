@@ -21,7 +21,7 @@
 {{#each summaries}}
 <div class="card-summary" data-message-id="{{ id }}">{{{ html }}}</div>
 {{/each}}
-{{> "modules/steady-rolls/templates/pending-roll.hbs" }}
+{{> "modules/steady-rolls/templates/pending-roll.hbs" roll=pendingRoll }}
 
 {{#if targetList}}
 {{> "modules/steady-rolls/templates/target-rows.hbs" }}

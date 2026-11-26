@@ -34,6 +34,21 @@ async function roll(usage, type, flags = {}) {
 }
 
 describe("onPreCreateMessage", () => {
+  it("numbers attacks made at once apart, but gives a number back once an attack was not created after all", async () => {
+    await load();
+    const { onPreCreateMessage } = await import("../scripts/strikes.mjs");
+    const usage = usageCard();
+    const numberOf = () => {
+      const message = new Message({ type: "attack", system: { origin: usage }, flags: { [MODULE]: {} } });
+      onPreCreateMessage(message); // Numbered, never created (a second click, a cancelled roll).
+      return message.getFlag(MODULE, "strike");
+    };
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    expect([numberOf(), numberOf()]).toEqual([1, 2]); // A double click: apart.
+    now.mockReturnValue(1_000_000 + 6000);
+    expect(numberOf()).toBe(1); // Later: none was created, the card's first attack is still 1.
+  });
+
   it("numbers each attack of a card, and links damage to the latest attack", async () => {
     await load();
     const usage = usageCard();
@@ -80,18 +95,20 @@ describe("hostOf", () => {
 });
 
 describe("refreshCards", () => {
-  it("redraws each affected card once, never the changed message itself", async () => {
+  it("redraws each affected card once, never the changed message itself; the other strike cards only for a roll made or deleted", async () => {
     const { refreshCards } = await load();
     const usage = usageCard();
     await roll(usage, "attack");
     const second = await roll(usage, "attack");
     const damage = await roll(usage, "damage");
     const third = await roll(usage, "attack");
-    refreshCards(damage, { rolls: [] });
-    expect(ui.chat.updateMessage.mock.calls.map(([m]) => m.id)).toEqual([second.id, third.id]);
+    refreshCards(damage, { rolls: [] }); // Its damage switched: the card showing it.
+    expect(ui.chat.updateMessage.mock.calls.map(([m]) => m.id)).toEqual([second.id]);
     ui.chat.updateMessage.mockClear();
-    refreshCards(second, { rolls: [] });
-    expect(ui.chat.updateMessage.mock.calls.map(([m]) => m.id)).toEqual([third.id]);
+    refreshCards(second, { rolls: [] }); // Foundry redraws the attack itself; no other card shows it.
+    expect(ui.chat.updateMessage.mock.calls).toEqual([]);
+    refreshCards(damage); // A roll made or deleted: every strike card (their buttons).
+    expect(ui.chat.updateMessage.mock.calls.map(([m]) => m.id)).toEqual([second.id, third.id]);
   });
 });
 

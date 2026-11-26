@@ -78,6 +78,7 @@
       }
     },
     "Reroll": {
+      "Title": "Reroll",
       "Action": "Reroll this die",
       "GoBack": "Go back to {value}",
       "Card": "{user} rerolled a d{faces} ({label}): {old} → {new}",
@@ -101,6 +102,7 @@
       "One": "Apply to {name}",
       "Many": "Apply to {count}",
       "Waiting": "{count} still to save",
+      "NoEffects": "Steady Rolls can't give effects with this dnd5e version: give them from dnd5e's own effects tray.",
       "Auto": "Auto",
       "Changed": "Given {given}, now {amount}",
       "Damage": "damage",
@@ -124,9 +126,7 @@
       "Remove": "Remove {effect}",
       "Give": "Give {effect}",
       "LeaveOut": "Leave out {effect}",
-      "None": "none",
-      "GiveAll": "Click to give them all",
-      "LeaveOutAll": "Click to leave out those not given yet"
+      "None": "none"
     },
     "Death": {
       "Success": {
@@ -149,6 +149,15 @@
       "Stop": "Skip to Use",
       "Keep": "Keep Placing"
     },
+    "Multiplier": {
+      "Auto": "Auto: {multiplier}, as dnd5e works it out (a save's half, a miss's 0)",
+      "None": "None ({multiplier})",
+      "Quarter": "A quarter ({multiplier})",
+      "Half": "Half ({multiplier})",
+      "Full": "Full ({multiplier})",
+      "Double": "Double ({multiplier})",
+      "Healing": "As healing"
+    },
     "Amount": {
       "damage": "{amount} damage",
       "healing": "{amount} healing",
@@ -157,10 +166,13 @@
       "TakeBack": "Take back: {amount}",
       "Given": "{amount}, given",
       "Nothing": "Nothing to apply: {amount}",
-      "Auto": "Back to Auto: {amount}"
+      "Auto": "Back to Auto: {amount}",
+      "Set": "{multiplier}, set by hand"
     },
     "Targets": {
       "Remove": "Remove {name} from the targets",
+      "RemoveSave": "Remove {name} from the targets, its save deleted",
+      "Details": "Details",
       "Add": "Add to the targets",
       "AddNone": "Target or select tokens to add",
       "AddListed": "{names} already listed"
@@ -169,17 +181,26 @@
       "damage": "Roll damage",
       "healing": "Roll healing"
     },
+    "Crit": "Crit",
+    "Roll": {
+      "Pending": "Not rolled yet",
+      "Call": "Roll {roll}",
+      "Waiting": "Waiting for {name} to roll"
+    },
     "Title": {
       "check": "{ability} check",
       "save": "{ability} save",
-      "death": "Death save"
+      "death": "Death save",
+      "hitDie": "Hit dice"
     },
     "Defence": {
       "Bypassed": "Bypassed",
       "BypassedHint": "The attack bypasses it: set by its own features, not by hand.",
       "Counts": "counted",
       "NotCounted": "not counted",
-      "Manual": "not counted, the multiplier is set by hand"
+      "CountsBypass": "counted (click to bypass it)",
+      "IgnoredCount": "bypassed (click to count it)",
+      "Healing": "not counted: healing"
     },
     "NeedsGM": "needs the GM connected"
   },

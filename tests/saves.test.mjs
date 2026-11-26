@@ -105,6 +105,19 @@ describe("a save card's two buttons", () => {
     expect(pick(card).rolls).toEqual([]);
   });
 
+  it("are one for a mixed selection: some to roll for and some only to add, the GM's Add adds all of them, rolling none", async () => {
+    game.user.isGM = true;
+    const { pick } = await import("../scripts/list.mjs");
+    const piece = (id, hasPlayerOwner) => ({ name: id, actor: { uuid: `Actor.${id}`, isOwner: true, hasPlayerOwner }, document: { uuid: `Scene.s.Token.${id}` } });
+    const [merric, ghost, krusk] = [piece("merric", false), piece("ghost", false), piece("krusk", true)];
+    const card = saveCard([], []);
+    await load(card);
+    canvas.tokens.controlled = [merric, ghost, krusk];
+    const { rolls, tokens } = pick(card);
+    expect(rolls).toEqual([]);
+    expect(tokens.map(t => t.name)).toEqual(["merric", "ghost", "krusk"]);
+  });
+
   it("roll for whom the user rolls: its own; for the GM, a creature no player owns", async () => {
     const { rollsFor } = await import("../scripts/access.mjs");
     const npc = { actor: { isOwner: true, hasPlayerOwner: false } };

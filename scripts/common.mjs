@@ -80,6 +80,37 @@ export function ownIn(root, selector, own = null) {
   return [...root.querySelectorAll(selector)].filter(el => el.closest(".card-summary") === own);
 }
 
+/**
+ * Damage types' hues (OKLCH), one per type, each told apart around the wheel; lightness and chroma
+ * are the theme's (CSS --sr-dmg-l, --sr-dmg-c). Physical types near grey, a hint of cool.
+ */
+const TYPE_HUES = {
+  fire: 45, radiant: 75, acid: 122, poison: 148, necrotic: 178, cold: 225, lightning: 255, thunder: 280, psychic: 325,
+  force: 12, bludgeoning: [260, 0.02], piercing: [260, 0.02], slashing: [260, 0.02]
+};
+
+/**
+ * A damage type's icon colour, as an inline style (--sr-type, the icon's fill): its hue (TYPE_HUES) at
+ * the theme's lightness and chroma; else (healing) its dnd5e colour toned toward the text.
+ */
+export function typeStyle(key, color = null) {
+  const hue = TYPE_HUES[key];
+  if ( hue === undefined ) return color ? `--sr-type: color-mix(in oklab, ${color} 30%, var(--color-text-primary))` : "";
+  const [h, chroma] = [hue].flat();
+  return `--sr-type: oklch(var(--sr-dmg-l) ${chroma ?? "var(--sr-dmg-c)"} ${h})`;
+}
+
+/** Take one of dnd5e's button groups out of a card's context (drawn elsewhere), and the groups once none is left. */
+export function dropGroup(context, action) {
+  delete context.buttonGroups?.[action];
+  if ( foundry.utils.isEmpty(context.buttonGroups ?? {}) ) delete context.buttonGroups;
+}
+
+/** A damage's tag icon, from its properties (rolled, or its item's before the roll): healing, magical or mundane. */
+export function tagIcon(healing, properties) {
+  return healing ? "fa-heart" : (properties?.has("mgc") ? "fa-sparkle" : "fa-burst");
+}
+
 /** An element with its class and properties. */
 export function element(tag, className, properties = {}) {
   return Object.assign(document.createElement(tag), { className, ...properties });

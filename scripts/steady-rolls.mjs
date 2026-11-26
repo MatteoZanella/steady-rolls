@@ -12,7 +12,8 @@
  * - labels.mjs: names of the bonuses in d20 breakdowns
  * - list.mjs: a card's target list: its targets, what happened to each, what it takes, and Apply
  * - saves.mjs: a save card's list of saves and targets still to roll; its Save button rolls for the selection
- * - concentration.mjs: a concentration save inside the prompt that asked for it
+ * - concentration.mjs: a prompt's rolls as roll boxes; a concentration save inside the prompt that asked for it
+ * - hitdice.mjs: hit dice rolled one after another on one card
  * - armor.mjs: a target's armor class changed since its attack, updated from its row
  * - applied.mjs: damage applied, recorded on the actor it was applied to and undone from it
  * - targets.mjs: the tokens inside a placed template targeted, on the user and the item card
@@ -21,7 +22,7 @@
 import { MODULE_ID, TEMPLATES, named, summariesOn } from "./common.mjs";
 import { markLanded, markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
 import { labelBreakdowns, onPostBuildD20, onPreRollInitiative } from "./labels.mjs";
-import { decorateRolls, onPostRollDeathSave, onRollDeathSave } from "./modes.mjs";
+import { collapseHitDice, decorateRolls, onPostRollDeathSave, onRollDeathSave } from "./modes.mjs";
 import { SAVE_ROLLS_QUERY, onPostBuildRoll, onPostDamageRollConfiguration, onSaveRollsQuery } from "./rebuild.mjs";
 import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } from "./rerolls.mjs";
 import { onPreApplyDamage } from "./applied.mjs";
@@ -29,6 +30,7 @@ import { onPreCreateSelfTarget, onTargetsChanged, refreshNewcomers, showAmounts,
 import { onActorChange, onEffectChange, onItemChange } from "./redraw.mjs";
 import { onSaveCardRoll, refreshSaveSubjects, withSaveList } from "./saves.mjs";
 import { withConcentrationResult, withConcentrationSave } from "./concentration.mjs";
+import { onPreCreateHitDie } from "./hitdice.mjs";
 import { onPreRoll, onPreUseActivity, registerSettings } from "./settings.mjs";
 import {
   addOwnCardButtons, hostOf, onPostUseActivity, onPreCreateMessage, onRollAttack, refreshCards,
@@ -64,6 +66,7 @@ function decorate(message, root, own = null) {
   decorateRerolls(message, root, own);
   maskRolling(message, root, own);
   markLanded(message, root, own);
+  collapseHitDice(message, root, own);
 }
 
 /**
@@ -84,6 +87,46 @@ function discloseHeader(html) {
     event.preventDefault();
     header.click();
   });
+}
+
+/**
+ * dnd5e's button rows, said for the stylesheet (`data-steady-rolls-row`): "rolls" (Attack, Damage…)
+ * or "actions" (Place Template, Consume…). dnd5e draws both alike, told apart by the label it gives
+ * each (its row label, else its icon): read here once, so no rule leans on an icon's class.
+ */
+function markButtonRows(html) {
+  const actions = game.i18n.localize("DND5E.CHATMESSAGE.Row.Additional");
+  for ( const row of html.querySelectorAll("section.icon-row:has(> ul > li > button)") ) {
+    const icon = row.querySelector(":scope > i");
+    const additional = icon?.ariaLabel ? (icon.ariaLabel === actions) : !!icon?.classList.contains("fa-toolbox");
+    row.dataset.steadyRollsRow = additional ? "actions" : "rolls";
+  }
+}
+
+/**
+ * dnd5e's name header on a card it gave its portrait header (a message without a data model: a
+ * plain roll), as its roll cards have: the speaker's name, then whom it is whispered to; its name
+ * hovers and pans to the token, as dnd5e's does (its _enrichHeader, without the avatar).
+ */
+function nameHeader(message, html) {
+  const sender = html.querySelector(".message-sender");
+  if ( !sender?.querySelector(":scope > .avatar") ) return;
+  const whisper = message.whisper?.length ? sender.querySelector(".subtitle")?.textContent.trim() : "";
+  sender.replaceChildren(message.alias ?? "");
+  if ( whisper ) sender.after(Object.assign(document.createElement("span"), { className: "whisper-to", textContent: whisper }));
+  Promise.resolve(message._enrichHeader?.(html, { avatar: false })).catch(err => console.error(`${MODULE_ID} | Could not draw the card's header`, err));
+}
+
+/**
+ * dnd5e's delete button of a roll folded into a card (shown while Shift is held), which it puts in
+ * the summary's first child, wherever that is (an "On Save" line, a save in a target's row): into
+ * the roll's own box, where CSS draws it over the box's leading icon, a red trash. In a target's row
+ * the avatar's trash stands for it (list.mjs): there it is left out of sight (CSS).
+ */
+function leadDelete(summary) {
+  const button = summary.querySelector(".message-delete");
+  const box = summary.querySelector(":scope > .steady-rolls-roll, :scope > section.icon-row");
+  if ( button && box && (button.parentElement !== box) ) box.prepend(button);
 }
 
 /** Whether dnd5e shows this message inside its usage card (as in ChatMessage5e#renderHTML). */
@@ -179,7 +222,11 @@ function withFoldedRolls(Base) {
 /** Extend what is registered, so modules doing the same stack instead of replacing each other. */
 function register(config) {
   const models = config.ChatMessage?.dataModels;
-  if ( !models?.usage?.prototype || !("rendersSummaries" in models.usage.prototype) ) {
+  // What the module builds on (dnd5e 6.1's card summaries and its card's protected button methods):
+  // without them, a dnd5e it doesn't know; nothing registered, dnd5e's cards as they are.
+  const usage = models?.usage?.prototype;
+  const needs = ["_prepareButtons", "_prepareButtonGroups", "_prepareContext"];
+  if ( !usage || !("rendersSummaries" in usage) || needs.some(name => typeof usage[name] !== "function") ) {
     console.warn(`${MODULE_ID} | dnd5e card summaries not found; nothing registered.`);
     return false;
   }
@@ -207,23 +254,30 @@ Hooks.once("init", () => {
   CONFIG.queries[SAVE_ROLLS_QUERY] = onSaveRollsQuery;
   // Partials of the card templates, registered under their paths.
   foundry.applications.handlebars.loadTemplates([
-    `${TEMPLATES}/caption.hbs`, `${TEMPLATES}/damage-summary.hbs`, `${TEMPLATES}/pending-roll.hbs`, `${TEMPLATES}/tag.hbs`,
+    `${TEMPLATES}/caption.hbs`, `${TEMPLATES}/damage-summary.hbs`, `${TEMPLATES}/pending-roll.hbs`, `${TEMPLATES}/roll-call.hbs`, `${TEMPLATES}/tag.hbs`, `${TEMPLATES}/types.hbs`,
     `${TEMPLATES}/target-rows.hbs`
   ]);
+  // First: a hit die joining its card is not created at all.
+  Hooks.on("preCreateChatMessage", onPreCreateHitDie);
   Hooks.on("preCreateChatMessage", onPreCreateMessage);
   Hooks.on("preCreateChatMessage", onPreCreateSelfTarget);
   // Every rendered message and the rolls folded into it. dnd5e renders its cards after
   // renderChatMessageHTML, so its own hook is used. The list comes last: it takes the saves'
   // breakdowns and controls into its rows' drawers.
   Hooks.on("dnd5e.renderChatMessage", (message, html) => {
-    // A plain roll (/r 5d10 + 5): drawn as the module's roll boxes (CSS).
-    if ( (message.type === "base") && html.querySelector(".message-content > .dice-roll") ) html.classList.add("steady-rolls-plain");
+    // A plain roll (/r 5d10 + 5): drawn as the module's roll boxes (CSS), under dnd5e's name header.
+    if ( (message.type === "base") && html.querySelector(".message-content > .dice-roll") ) {
+      html.classList.add("steady-rolls-plain", "compact");
+      nameHeader(message, html);
+    }
     addOwnCardButtons(message, html);
+    markButtonRows(html);
     discloseHeader(html);
     decorate(message, html);
     for ( const summary of html.querySelectorAll(".card-summary[data-message-id]") ) {
       const folded = game.messages.get(summary.dataset.messageId);
       if ( folded ) decorate(folded, summary, summary);
+      leadDelete(summary);
     }
     showAmounts(message, html);
   });

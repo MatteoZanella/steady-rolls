@@ -131,7 +131,29 @@ export function onRefreshRegion(region) {
     placement.targets = Array.from(game.user.targets, t => t.id);
     canvas.tokens.setTargets([]);
   }
-  showArrows(tokensInside(placement.activity, [...placement.previews].map(p => p.document)));
+  arrowsNextFrame();
+}
+
+/** When the arrows were last worked out, and the later scan asked meanwhile (arrowsNextFrame). */
+const scanned = { at: -Infinity, timer: null };
+
+/** At most one scan per frame or so. */
+const ARROWS_MS = 32;
+
+/**
+ * The arrows on the tokens the previews would target: at once, then at most once per frame (a
+ * preview is refreshed on every move of the mouse, and the scan covers every token of the scene);
+ * the last move always counted.
+ */
+function arrowsNextFrame() {
+  const scan = () => {
+    scanned.at = performance.now();
+    scanned.timer = null;
+    if ( placement?.targeting ) showArrows(tokensInside(placement.activity, [...placement.previews].map(p => p.document)));
+  };
+  const wait = ARROWS_MS - (performance.now() - scanned.at);
+  if ( wait <= 0 ) return scan();
+  scanned.timer ??= setTimeout(scan, wait);
 }
 
 /** dnd5e's placed template: restricted for movement, so walls cut it. Its preview isn't. */
@@ -278,7 +300,7 @@ async function askToStop() {
     modal: true
   });
   try {
-    if ( await asking ) canvas.regions._cancelPlacement();
+    if ( await asking ) canvas.regions._cancelPlacement?.();
   } finally {
     asking = null;
   }

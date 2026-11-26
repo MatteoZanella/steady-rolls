@@ -1,7 +1,7 @@
 /**
  * A card's effects for each target of its list (list.mjs): whether it gets each (by its outcome,
  * or chosen by hand), whether it has it from this card, and their controls: a toggle each, or past
- * two a stack, each then a pill in the drawer; all in the four states (common.mjs setState).
+ * two a stack that opens the drawer, each a pill there; all in the four states (common.mjs setState).
  * dnd5e's `effect-application`, never shown, applies them, as from its tray.
  */
 import { actorOf, attempt, element, format, isSaveCard, localize, memoOf, setState } from "./common.mjs";
@@ -45,9 +45,8 @@ export function appliedEffect(actor, effect, host) {
 
 /**
  * An effect's image, the same in every place it shows (a row's toggle, a stack, the drawer's pill, a
- * folded pill): one circle, the same size in every state; given, on a gold seal (a ring with small
- * teeth, a paper gap between it and the image, so it reads as a mark, not the image's own border);
- * left out, faded.
+ * folded pill): a disc of the raised surface under it (an image with a transparent ground shows on
+ * either theme), the same size in every state; given, a gold ring around the disc; left out, faded.
  */
 function effectFace(effect, state) {
   const face = setState(element("span", "steady-rolls-fx"), state);
@@ -91,37 +90,28 @@ export function effectToggle({ effect, on, applied, readonly }, named = false) {
   return toggle;
 }
 
-/** How many effects a stack shows; past them, "+n". */
+/** How many discs a stack shows: all of them up to three; past three, two and "+n". */
 const STACKED = 3;
 
 /**
- * Past two effects, a pill of them, in card order, the first on top (as a folded pill's): only those
- * the target gets (to apply or applied), or, none, all of them, grey. A toggle for all at once: when
- * it gets them all, a click leaves out those not applied yet; otherwise it gives them all. Its look
- * is their state (the four states): outlined while any is to apply, gold once all were applied, grey
- * when it gets none. Each is chosen alone in the row's drawer.
+ * Past two effects, a stack of discs, no pill around it, in card order, the first on top (as a folded
+ * pill's): only those the target gets (to apply or applied), or, none, all of them, faded. Three
+ * show as three discs; more, as two and a "+n" disc. Each disc is in its own state (the four
+ * states). Not a toggle: a click opens the row's drawer, where each is chosen as a pill.
  */
 export function effectStack(states) {
   const gets = states.filter(s => s.on || s.applied);
   const shown = gets.length ? gets : states;
-  const choosable = states.filter(s => !s.applied && !s.readonly);
-  const all = gets.length === states.length;
-  const known = !!choosable.length && choosable.every(s => s.on !== null);
   const names = gets.map(s => s.effect.name);
   const label = `${localize("DND5E.EFFECT.Tab")}: ${names.length ? names.join(", ") : localize("STEADY_ROLLS.Effect.None")}`;
-  const stack = element("button", "steady-rolls-effect-stack", { type: "button", ariaLabel: label });
-  const waiting = choosable.some(s => s.on === null);
+  const stack = element("button", "steady-rolls-effect-stack", { type: "button", ariaLabel: label, tabIndex: -1 });
+  stack.dataset.steadyRollsDrawer = "";
+  stack.dataset.tooltip = label;
+  const waiting = states.some(s => !s.applied && !s.readonly && (s.on === null));
   setState(stack, states.every(s => s.applied) ? "applied" : (waiting ? "waiting" : (gets.length ? "apply" : "nothing")));
-  if ( known ) {
-    stack.ariaPressed = String(all);
-    stack.dataset.tooltip = `${label}<br>${localize(`STEADY_ROLLS.Effect.${all ? "LeaveOutAll" : "GiveAll"}`)}`;
-  }
-  else {
-    stack.ariaDisabled = "true";
-    stack.dataset.tooltip = label;
-  }
-  for ( const s of shown.slice(0, STACKED) ) stack.append(effectFace(s.effect, effectState(s)));
-  if ( shown.length > STACKED ) stack.append(element("span", "steady-rolls-fx-more", { textContent: `+${shown.length - STACKED}` }));
+  const faces = (shown.length > STACKED) ? shown.slice(0, STACKED - 1) : shown;
+  for ( const s of faces ) stack.append(effectFace(s.effect, effectState(s)));
+  if ( shown.length > STACKED ) stack.append(element("span", "steady-rolls-fx steady-rolls-fx-more", { textContent: `+${shown.length - faces.length}` }));
   return stack;
 }
 
@@ -137,6 +127,7 @@ export function applierFor(host) {
 
 /** An effect's toggle clicked: remove the effect once applied, otherwise choose it or leave it out. */
 export async function onEffect(card, key, toggle) {
+  if ( toggle.ariaDisabled === "true" ) return; // Shown to an observer, not theirs to change.
   const effect = card.effects.find(e => e.uuid === toggle.dataset.uuid);
   if ( !effect ) return;
   const applied = appliedEffect(actorOf(key), effect, card.host);
@@ -145,16 +136,5 @@ export async function onEffect(card, key, toggle) {
     await attempt("remove the effect", () => applied.delete());
   }
   else choicesOn(card.host).set(choiceOf(key, effect), toggle.ariaPressed !== "true");
-  card.fill();
-}
-
-/** A stack clicked: every effect not given yet chosen (none if the target gets them all), as one. */
-export function onStack(card, key, stack) {
-  if ( stack.ariaDisabled === "true" ) return;
-  const give = stack.ariaPressed !== "true";
-  const actor = actorOf(key);
-  for ( const effect of card.effects ) {
-    if ( !appliedEffect(actor, effect, card.host) ) choicesOn(card.host).set(choiceOf(key, effect), give);
-  }
   card.fill();
 }

@@ -13,7 +13,7 @@
  * or the card's author without one).
  */
 import { rollsSaveOf, saveSight } from "./access.mjs";
-import { attempt, fewNames, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
+import { attempt, dropGroup, fewNames, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
 import { addTargets, pick, removedFrom, targetList } from "./list.mjs";
 import { abbreviation } from "./modes.mjs";
@@ -142,17 +142,18 @@ export function withSaveList(Base) {
         // The list's caption is the save, as a save's own caption: which, short, and its DC if this user may know.
         caption: {
           icon: "fa-shield-heart",
-          label: game.i18n.format("STEADY_ROLLS.Title.save", { ability: keys.map(abbreviation).filter(Boolean).join(" / ") }),
+          // One ability by its full name ("Constitution save"); several, short ("Str / Dex save").
+          label: game.i18n.format("STEADY_ROLLS.Title.save", { ability: (keys.length === 1) ? (abilities[0] ?? "") : keys.map(abbreviation).filter(Boolean).join(" / ") }),
           tooltip: game.i18n.format("DND5E.SavePromptTitle", { ability: abilities.join(" / ") }),
-          context: dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null
+          // Its DC, and what a success still takes (dnd5e's damage on save), in place of the damage's "On Save" line (CSS).
+          context: [dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null, onSaveLabel(activity)].filter(Boolean).join(" · ") || null
         },
         saveButtons: context.buttonGroups?.rollSave?.entries ?? [],
         saveLabel: saveLabel(activity)
       };
       context.summaries = context.summaries?.filter(s => !isSave(s));
       delete context.rows?.rollSave;
-      delete context.buttonGroups?.rollSave;
-      if ( foundry.utils.isEmpty(context.buttonGroups) ) delete context.buttonGroups;
+      dropGroup(context, "rollSave");
       return context;
     }
 
@@ -178,8 +179,8 @@ export function withSaveList(Base) {
     _getButtonGroupContextOptions() {
       const options = super._getButtonGroupContextOptions();
       if ( !this.#listed ) return options;
-      const button = ui.context.target;
-      const key = button.dataset.steadyRollsSave;
+      // The group's button, as Foundry's context menu holds it (its target; none: dnd5e's own options).
+      const key = ui.context?.target?.dataset?.steadyRollsSave;
       return options.map(option => ({ ...option, onClick: (event, group) => {
         if ( key ) return rollFor(this.parent, [key], () => option.onClick(event, group));
         if ( this.#canRoll() ) return option.onClick(event, group);
@@ -206,12 +207,18 @@ function rollingFrom(button, rolled) {
   if ( !button.isConnected ) return rolled;
   const label = Array.from(button.childNodes);
   button.setAttribute("aria-busy", "true");
-  button.replaceChildren(Object.assign(document.createElement("i"), { className: "fa-solid fa-dice-d20", inert: true }));
+  button.replaceChildren(Object.assign(document.createElement("i"), { className: "fa-regular fa-dice-d20", inert: true }));
   return Promise.resolve(rolled).finally(() => {
     if ( !button.isConnected ) return;
     button.removeAttribute("aria-busy");
     button.replaceChildren(...label);
   });
+}
+
+/** What a success still takes, as dnd5e names it ("Half Damage"), for a save with damage; null otherwise. */
+function onSaveLabel(activity) {
+  const onSave = activity?.damage?.parts?.length ? activity.damage.onSave : null;
+  return onSave ? game.i18n.localize(`DND5E.SAVE.FIELDS.damage.onSave.${onSave.capitalize()}`) : null;
 }
 
 /** The Save button's label, for screen readers and its tooltip: the ability, if only one. */
