@@ -25,7 +25,10 @@ describe("a hit die", () => {
     card.author = "someone else";
     expect(joinedCard(hitDie())).toBeNull();
     card.author = game.user.id;
-    card.timestamp = game.time.serverTime - (60 * 60_000); // By the server's clock, as the card's times are.
+    // Within 30 seconds of its last die, by the server's clock (the card's times are).
+    card.timestamp = game.time.serverTime - 20_000;
+    expect(joinedCard(hitDie())).toBe(card);
+    card.timestamp = game.time.serverTime - 31_000;
     expect(joinedCard(hitDie())).toBeNull();
   });
 
@@ -61,18 +64,27 @@ describe("a hit dice card", () => {
     const root = document.createElement("div");
     root.innerHTML = totals.map(total => `<section class="icon-row steady-rolls-roll"><span class="steady-rolls-bar">
       <button type="button" class="dice-roll"><span class="result"><strong class="total">${total}</strong></span></button></span>
-      <div class="roll-breakdown"><div class="dice-tooltip"><section class="tooltip-part">${total}</section></div></div></section>`).join("");
+      <div class="roll-breakdown"><div class="dice-tooltip"><section class="tooltip-part"><div class="dice">
+      <ol class="dice-rolls"><li class="roll d10">${total}</li></ol><div class="total"><span class="value">${total}</span></div></div></section></div></div></section>`).join("");
     return root;
   };
 
-  it("is one box summing every die, their breakdowns in it, masked while a die still rolls", async () => {
+  it("is one box summing every die, its breakdown one part with every die (as a damage's), masked while a die still rolls", async () => {
     const { collapseHitDice } = await import("../scripts/modes.mjs");
     const message = hitDie({ rolls: [{ total: 5 }, { total: 8 }, { total: 13 }] });
     const root = drawn([5, 8, 13]);
     collapseHitDice(message, root);
     expect(root.querySelectorAll(".steady-rolls-roll")).toHaveLength(1);
     expect(root.querySelector(".total").textContent).toBe("26");
-    expect(root.querySelectorAll(".tooltip-part")).toHaveLength(3);
+    expect(root.querySelectorAll(".tooltip-part")).toHaveLength(1);
+    expect([...root.querySelectorAll(".dice-rolls > li")].map(li => li.textContent)).toEqual(["5", "8", "13"]);
+    expect(root.querySelector(".tooltip-part .total")).toBeNull(); // It would repeat the roll's total.
+    // A bonus (Constitution, inside dnd5e's max(0, …)): after the dice, as a damage's constant.
+    const bonus = drawn([5, 8]);
+    collapseHitDice(hitDie({ rolls: [{ total: 7 }, { total: 10 }] }), bonus);
+    expect([...bonus.querySelectorAll(".dice-rolls > li")].map(li => li.textContent)).toEqual(["5", "8", "+4"]);
+    expect(bonus.querySelector(".dice-rolls > li.constant > .sign").textContent).toBe("+");
+    expect(bonus.querySelector("button.dice-roll .total").textContent).toBe("17");
     // The newest die still rolling: no sum (it would tell its result).
     const rolling = drawn([5, 8, 13]);
     const last = rolling.querySelectorAll("button.dice-roll")[2];

@@ -263,9 +263,9 @@ describe("the save list", () => {
     }));
     card.getAssociatedRolls = () => [save("Mine"), save("Theirs")];
     // A GM's spell, challengeVisibility "player": its DC hidden, so no outcome, even of this user's own save.
-    expect(saveRows(card, []).map(r => [r.name, r.result, r.total])).toEqual([["Mine", null, 14], ["Theirs", null, 14]]);
+    expect(saveRows(card, []).map(r => [r.name, r.outcome, r.total])).toEqual([["Mine", null, 14], ["Theirs", null, 14]]);
     card.shouldDisplayChallenge = true; // This user sees the DC they were against (its own spell): it knows both outcomes.
-    expect(saveRows(card, []).map(r => r.result)).toEqual(["success", "success"]);
+    expect(saveRows(card, []).map(r => r.outcome)).toEqual(["success", "success"]);
   });
 });
 

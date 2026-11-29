@@ -1,19 +1,6 @@
 /**
- * Cards drawn again: the only way the module redraws a chat card, and the one place that decides
- * which changes to the world redraw which cards.
- *
- * Scheduling: one change in Foundry fires several hooks (an actor, its token, its effects); the
- * redraws asked for while handling them are gathered, and each card is drawn once, after them.
- * With `CONFIG.debug["steady-rolls"] = true`, each redraw is logged with why: the first place to
- * look when the chat log stutters.
- *
- * Dependencies: a target's row or pill declares what it shows of its actor (declare, from
- * list.mjs), in the words of SHOWN and two keyed ones:
- * - `record:<damage id>`: what that damage gave it (applied.mjs), its amount given and its gold;
- * - `given:<card id>`: that card's effects it has.
- * A change to an actor, or to an item or effect in it, redraws only the cards whose rows show what
- * changed: a Legendary Resistance spent, a spell slot used or an effect's duration ticking redraws
- * nothing. Something new drawn from an actor gets its word here, and is declared where it is drawn.
+ * The only way the module redraws chat cards, and which world changes redraw which cards. Redraws are
+ * batched across a change's hooks; set `CONFIG.debug["steady-rolls"] = true` to log each with why.
  */
 import { MODULE_ID } from "./common.mjs";
 
@@ -24,7 +11,7 @@ import { MODULE_ID } from "./common.mjs";
 /** Cards to draw again, by id, with why. */
 const queued = new Map();
 
-/** Batches under way (holding): while any runs, the queue waits. */
+/** Batches under way: while any runs, the queue waits. */
 let held = 0;
 
 /** Draw the queued cards, each once. */
@@ -40,10 +27,7 @@ const flush = foundry.utils.debounce(() => {
   }
 }, 0);
 
-/**
- * Run a batch of changes (an Apply to every target, an Undo all), the cards they touch drawn once
- * after it, not after each change (each target's update would draw them again).
- */
+/** Run a batch of changes, drawing the cards they touch once after it rather than after each update. */
 export async function holding(task) {
   held++;
   try { return await task(); }
@@ -53,9 +37,13 @@ export async function holding(task) {
   }
 }
 
+/** Whether a card is queued to be drawn anew. */
+export function redrawing(message) {
+  return !!message?.id && queued.has(message.id);
+}
+
 /**
  * Draw a card again, once, after the change being handled.
- * @param {ChatMessage5e} message
  * @param {string} why  For the debug log.
  */
 export function redraw(message, why) {
@@ -71,12 +59,8 @@ export function redraw(message, why) {
 /* -------------------------------------------- */
 
 /**
- * What a target's row or pill can show of its actor, by the data it is drawn from (an actor's
- * path, or an effect's change key, by its start):
- * - amount: what it takes, by its defences (resistances, immunities, vulnerabilities, a damage threshold);
- * - ac: its armor class against an attack, and whether it changed since (armor.mjs);
- * - hp: the hit points the damage leaves it (the GM's drawer);
- * - access: the user's permission on it (row or pill, and its actions: access.mjs).
+ * What a target's row or pill can show of its actor, by the data paths (or effect change keys) it is drawn
+ * from. Rows also declare keyed words: `record:<damage id>` (what that damage gave) and `given:<card id>`.
  */
 export const SHOWN = {
   amount: ["system.traits", "system.attributes.hp.dt"],
@@ -85,13 +69,13 @@ export const SHOWN = {
   access: ["ownership"]
 };
 
-/** A target's row or pill: the actor it shows (its uuid), and what of it (SHOWN's words, keyed ones). */
+/** Declare the actor (by uuid) a row or pill shows, and which of SHOWN's words. */
 export function declare(element, actor, shows) {
   element.dataset.steadyRollsActor = actor?.uuid ?? "";
   element.dataset.steadyRollsShows = [...shows].join(" ");
 }
 
-/** A change's paths, dotted ("system.attributes.hp.value"). */
+/** A change's dotted paths ("system.attributes.hp.value"). */
 function pathsOf(diff, prefix = "") {
   if ( !diff || (typeof diff !== "object") || Array.isArray(diff) ) return prefix ? [prefix] : [];
   return Object.entries(diff).flatMap(([key, value]) => {
@@ -100,7 +84,7 @@ function pathsOf(diff, prefix = "") {
   });
 }
 
-/** The words of SHOWN that paths touch: either one inside the other ("system.attributes" touches hp and ac). */
+/** The words of SHOWN that paths touch, either path inside the other ("system.attributes" touches hp and ac). */
 function wordsOf(paths) {
   const words = new Set();
   for ( const [word, starts] of Object.entries(SHOWN) ) {
@@ -109,12 +93,11 @@ function wordsOf(paths) {
   return words;
 }
 
-/** An effect's change keys. */
 function keysOf(effect) {
   return (effect.system?.changes ?? effect.changes ?? []).map(change => change.key).filter(Boolean);
 }
 
-/** The actor an item or effect is in, if any (an effect on an item: the item's actor). */
+/** The actor an item or effect is in, if any (through the item for an item's effect). */
 function actorIn(document) {
   let parent = document?.parent;
   while ( parent && (parent.documentName !== "Actor") ) parent = parent.parent;
@@ -142,9 +125,8 @@ export function onActorChange(actor, diff) {
 }
 
 /**
- * create/update/deleteActiveEffect: what its changes touch, cover (dnd5e reads it from the actor's
- * statuses, not from changes: Actor5e#coverBonus, its AC), and, given by a card, that card's
- * effects. Updated, only if what it does changed (its changes, statuses, enabled or not): not its duration.
+ * Effect changes. Cover is read from statuses, not changes (Actor5e#coverBonus); updates
+ * only count when what the effect does changed, not its duration.
  */
 export function onEffectChange(effect, diff = null) {
   const actor = actorIn(effect);
@@ -157,10 +139,7 @@ export function onEffectChange(effect, diff = null) {
   touch(actor, words, `effect ${effect.name}`);
 }
 
-/**
- * create/update/deleteItem: armor (equipment) for AC, and what its effects on the actor touch.
- * Updated, only if worn or not, its armor, or its effects changed: not its uses.
- */
+/** Item changes: worn armor for AC and the item's effects; updates to uses don't count. */
 export function onItemChange(item, diff = null) {
   const actor = actorIn(item);
   if ( !actor ) return;

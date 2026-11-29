@@ -1,10 +1,5 @@
-{{!--
-    A roll still to make on a card, where it will show, as its row will be (roll-call.hbs): its first
-    attack (strikes.mjs takePendingAttack), before its rolls, or its damage or healing, after them:
-    its tag (magical, mundane, healing), its types' icons and the call. Its action is dnd5e's
-    button's, for the card it sits on. Before the attack, the damage is a later step (`later`: not
-    the primary). Context: { roll: pendingAttack or pendingRoll, later }.
---}}
+{{!-- A card's first attack or damage still to roll, as its box will be (roll-call.hbs).
+    Context: { roll: pendingAttack or pendingRoll, later (not the primary: damage before its attack) }. --}}
 {{#if roll}}
 <div class="steady-rolls-pending" data-message-id="{{ roll.usage }}" data-steady-rolls-host="{{ roll.host }}">
     {{#with roll}}{{> "modules/steady-rolls/templates/roll-call.hbs" later=../later }}{{/with}}

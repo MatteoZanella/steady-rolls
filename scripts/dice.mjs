@@ -1,22 +1,21 @@
 /**
- * Dice So Nice: cards stay visible while the dice roll, with results masked until they land.
- * Public API only: the rolling client marks the roll `rolling`; every client tells Dice So
- * Nice to skip marked rolls (`diceSoNiceMessagePreProcess`); the rolling client plays the
- * dice everywhere (`animateRoll`), then clears the mark, which re-renders the cards.
- * "Always" automatic damage is thrown together with its attack.
+ * Dice So Nice: cards stay visible while dice roll, results masked until they land. The rolling
+ * client flags the message, plays the dice itself (public API only), then clears the flag.
  */
-import { MODULE_ID, attempt, hasDamage, isUsage, memoOf, ownIn } from "./common.mjs";
+import { MODULE_ID, attempt, glyph, hasDamage, isUsage, memoOf, ownIn } from "./common.mjs";
 import { fastForward } from "./settings.mjs";
 import { SAVE_ROLLS_QUERY } from "./rebuild.mjs";
 import { redraw } from "./redraw.mjs";
 
-/** Rolls masked while their dice roll. Recharges are left out: their flavor tells the result. */
+/** Recharges are left out: their flavor tells the result. */
 const MASKED_TYPES = new Set(["attack", "check", "save", "damage", "healing", "generic", "hitDie", "hitPoints"]);
 
 /** Marks older than this are ignored, in case the rolling client left mid-roll. */
 const MAX_AGE = 30_000;
 
-/** Animations playing on this client, by message id. */
+/** This window: a user may have several open, and only the one that rolled throws the dice. */
+const CLIENT = foundry.utils.randomID();
+
 const playing = new Map();
 
 /** Whether Dice So Nice holds back roll results on this client. */
@@ -24,7 +23,7 @@ export function diceSoNiceHides() {
   return !!game.dice3d && !game.settings.get("dice-so-nice", "immediatelyDisplayChatMessages");
 }
 
-/** Whether a roll's result is still masked. The mark is the server time it was set. */
+/** The flag holds the server time it was set, so a stale one expires. */
 export function isRolling(message) {
   const since = message?.getFlag(MODULE_ID, "rolling");
   return Number.isFinite(since) && ((game.time.serverTime - since) < MAX_AGE);
@@ -34,30 +33,26 @@ export function isRolling(message) {
 export function markRolling(message) {
   if ( !diceSoNiceHides() || !MASKED_TYPES.has(message.type) ) return;
   if ( !message.rolls.some(roll => roll.dice.length) ) return;
-  message.updateSource({ [`flags.${MODULE_ID}.rolling`]: game.time.serverTime, sound: null });
+  message.updateSource({ [`flags.${MODULE_ID}.rolling`]: game.time.serverTime, [`flags.${MODULE_ID}.thrower`]: CLIENT, sound: null });
 }
 
 /**
- * dnd5e.renderChatMessage: hide a message's results while its dice roll, inside `root` (its card,
- * or its summary in another card: `own`), leaving those of other rolls folded into it. After a
- * switch or a reroll (modes.mjs, rerolls.mjs), only the changed rolls are masked, and of their
- * dice only the new ones roll; otherwise every roll and die is. Its breakdown still opens (the
- * button is busy, not disabled): its modifiers show, its dice rolling tumble without their number,
- * and the totals they make are spinners.
+ * dnd5e.renderChatMessage: hide a message's results while its dice roll. After a switch or reroll
+ * only the changed rolls' new dice are masked.
  */
-export function maskRolling(message, root, own = null) {
+export function maskRolling(message, root, summary = null) {
   const memo = memoOf(message);
   if ( !isRolling(message) ) {
     clearTimeout(memo.unmask);
-    return void delete memo.unmask;
+    delete memo.unmask;
+    return;
   }
-  // Should its mark never be cleared (the rolling client left, no GM to clear it), drawn again once
-  // it expires, revealed: never left masked until something else redraws it.
+  // If the flag is never cleared (the rolling client left), redraw once it expires.
   memo.unmask ??= setTimeout(() => {
     delete memo.unmask;
     redraw(message, "its rolling mark expired");
   }, Math.max(0, MAX_AGE - (game.time.serverTime - message.getFlag(MODULE_ID, "rolling"))) + 100);
-  const mine = selector => ownIn(root, selector, own);
+  const mine = selector => ownIn(root, selector, summary);
   const buttons = mine("button.dice-roll");
   const changed = buttons.filter(b => b.matches("[data-steady-rolls-changed]"));
   for ( const button of changed.length ? changed : buttons ) {
@@ -76,14 +71,12 @@ export function maskRolling(message, root, own = null) {
       });
     }
     const total = button.querySelector(".total");
-    if ( total ) total.innerHTML = `<i class="fa-solid ${d20 ? "fa-dice-d20" : "fa-dice-d6"}" inert></i>\u200b`;
+    total?.replaceChildren(glyph(d20 ? "die" : "d6", { className: "steady-rolls-spinner" }), "\u200b");
   }
   for ( const pill of mine("target-pill") ) {
     pill.removeAttribute("data-hit");
     pill.removeAttribute("data-miss");
   }
-  // In the breakdown, a die rolling (every die, but after a change only the new ones) tumbles
-  // without its number, and its part's total is a spinner.
   const parts = changed.length ? ".roll-breakdown [data-steady-rolls-new].tooltip-part" : ".roll-breakdown .tooltip-part:not(.constant-term)";
   const dice = changed.length ? "li.roll[data-steady-rolls-new]" : "li.roll";
   for ( const part of mine(parts) ) {
@@ -94,33 +87,35 @@ export function maskRolling(message, root, own = null) {
       li.textContent = "\u00a0";
     });
     const value = part.querySelector(".total .value");
-    if ( value ) value.innerHTML = '<i class="fa-regular fa-dice-d20 steady-rolls-spinner" inert></i>';
+    value?.replaceChildren(glyph("rolling"));
   }
-  // Applied damage and outcomes (death saves, resisted, recovered hit points).
   const outcomes = ["damage-application", ".deltas"];
   if ( message.type === "save" ) outcomes.push(".supplement");
   mine(outcomes.join(", ")).forEach(el => el.remove());
 }
 
-/** How long after its dice land a roll drawn again still lands (its card and summaries are drawn one after another). */
+/** A card and its summaries redraw one after another, so each gets this long to land. */
 const LANDING_MS = 600;
 
-/**
- * dnd5e.renderChatMessage: a roll seen rolling on this client, drawn once its dice land: its totals
- * land, settling in place of the spinner (CSS), so the eye goes to the result as it appears. The
- * message's memory keeps `landing`: null while seen rolling, then when it landed; gone with it.
- */
-export function markLanded(message, root, own = null) {
+/** dnd5e.renderChatMessage: animate the totals of a roll this client saw rolling, as they land (for LANDING_MS). */
+export function markLanded(message, root, summary = null) {
   const memo = memoOf(message);
-  if ( isRolling(message) ) return void (memo.landing = null);
-  if ( memo.landing === undefined ) return;
-  const at = memo.landing ?? Date.now();
-  if ( (Date.now() - at) > LANDING_MS ) return void delete memo.landing;
-  memo.landing = at;
-  for ( const total of ownIn(root, "button.dice-roll .total", own) ) total.classList.add("steady-rolls-landed");
+  if ( isRolling(message) ) {
+    memo.sawRolling = true;
+    delete memo.landedAt;
+    return;
+  }
+  if ( !memo.sawRolling ) return;
+  memo.landedAt ??= Date.now();
+  if ( (Date.now() - memo.landedAt) > LANDING_MS ) {
+    delete memo.sawRolling;
+    delete memo.landedAt;
+    return;
+  }
+  for ( const total of ownIn(root, "button.dice-roll .total", summary) ) total.classList.add("steady-rolls-landed");
 }
 
-/** diceSoNiceMessagePreProcess: Steady Rolls plays the dice of marked rolls. */
+/** diceSoNiceMessagePreProcess: we play the dice of flagged rolls ourselves. */
 export function onDiceSoNicePreProcess(messageId, interception) {
   if ( isRolling(game.messages.get(messageId)) ) interception.willTrigger3DRoll = false;
 }
@@ -128,20 +123,17 @@ export function onDiceSoNicePreProcess(messageId, interception) {
 /** Attacks waiting to be thrown with their automatic damage, by id. */
 const waiting = new Map();
 
-/**
- * Whether this attack's dice wait for its automatic damage ("always"): only when the damage
- * has no dialog. With a dialog, the attack is thrown at once and the damage after the dialog.
- */
+/** Whether this attack's dice wait to be thrown with its automatic damage (no damage dialog). */
 function joinsDamage(message) {
-  // As strikes.mjs onRollAttack rolls it: only for an attack from a card (no damage comes otherwise, to release it).
+  // Must match strikes.mjs onRollAttack, or no damage ever comes to release the attack.
   return (message.type === "attack") && isUsage(message.system?.origin) && (game.settings.get(MODULE_ID, "autoDamage") === "always")
     && fastForward("damage") && !message.getFlag(MODULE_ID, "dialog")
     && hasDamage(message.getAssociatedActivity());
 }
 
-/** createChatMessage: the rolling client throws the dice; an attack waits for its automatic damage. */
+/** createChatMessage: only the window that rolled throws, or each of its author's windows would. */
 export function playDice(message) {
-  if ( !message.isAuthor || !isRolling(message) || !game.dice3d ) return;
+  if ( (message.getFlag(MODULE_ID, "thrower") !== CLIENT) || !isRolling(message) || !game.dice3d ) return;
   if ( joinsDamage(message) ) {
     waiting.set(message.id, message);
     return;
@@ -151,37 +143,30 @@ export function playDice(message) {
   throwDice(attack ? [attack, message] : [message]);
 }
 
-/** Throw a waiting attack alone, if its damage was not rolled (e.g. a cancelled dialog). */
+/** Throw a waiting attack alone when its damage isn't coming (e.g. a cancelled dialog). */
 export function releaseDice(attack) {
   if ( waiting.delete(attack?.id) ) throwDice([attack]);
 }
 
-/**
- * One throw for several messages (all their dice, unless given), then reveal them together. A
- * message thrown again before it lands (advantage switched while its die rolls) is revealed by
- * its latest throw.
- */
+/** One throw for several messages, then reveal them; a message thrown again is revealed by its latest throw. */
 export function throwDice(messages, dice = messages.flatMap(m => m.rolls.flatMap(roll => roll.dice))) {
   const latest = m => playing.get(m.id) === animation;
   const animation = (async () => {
-    // Revealed even if the animation failed: a roll is never left masked.
+    // Reveal even if the animation failed.
     await attempt("animate the dice (Dice So Nice)", () => game.dice3d.animateRoll({ dice }, messages[0]));
     await attempt("reveal the roll", () => Promise.all(messages
       .filter(m => latest(m) && game.messages.has(m.id) && m.getFlag(MODULE_ID, "rolling")).map(reveal)));
   })().finally(() => messages.filter(latest).forEach(m => playing.delete(m.id)));
   for ( const m of messages ) playing.set(m.id, animation);
+  return animation;
 }
 
-/**
- * Clear a message's mark once its dice land, for every client. An owner who changed a roll they
- * didn't make (rebuild.mjs) can't update its message: the active GM clears it, as it saved it.
- */
+/** Clear the rolling flag; an actor's owner can't update another's message, so the GM does it. */
 function reveal(message) {
   if ( message.canUserModify(game.user, "update") ) return message.unsetFlag(MODULE_ID, "rolling");
   return game.users.activeGM?.query(SAVE_ROLLS_QUERY, { message: message.id, data: { [`flags.${MODULE_ID}.rolling`]: null } });
 }
 
-/** Whether this client is throwing a message's dice now. */
 export function isPlaying(message) {
   return playing.has(message?.id);
 }

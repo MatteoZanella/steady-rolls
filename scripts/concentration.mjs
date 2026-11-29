@@ -1,11 +1,8 @@
 /**
- * dnd5e's prompt cards: a concentration prompt (Actor5e#challengeConcentration, after damage) and
- * a roll request (the /request enricher). Each check or save they ask for is the roll box it will
- * become (roll-call.hbs), its caption from the start ("Concentration · DC 12"), the call where its
- * total will land; for who can't roll it, waiting. A concentration save is rolled with the prompt
- * as its origin, so dnd5e folds it in as it folds saves into an item card: it takes the place of
- * its box, with Break Concentration under it while it failed. No second card.
+ * dnd5e's prompt cards (concentration prompts, /request) as roll boxes. A concentration save is
+ * rolled with the prompt as its origin, so dnd5e folds it into the prompt instead of a second card.
  */
+import { savesAreMine } from "./access.mjs";
 import { TEMPLATES, attempt, format, named, summariesOn } from "./common.mjs";
 import { CAPTION_ICONS, titleFrom } from "./modes.mjs";
 
@@ -15,11 +12,8 @@ function asksConcentration(prompt) {
 }
 
 /**
- * Save data model whose success or failure, folded into a concentration prompt, shows as on its
- * own card. dnd5e asks the save's origin (RollMessageData#displayResult): folded, that is the
- * prompt, made by whoever applied the damage, usually the GM, so with challengeVisibility "player"
- * the player who saved saw no green or red. dnd5e's own concentration save has no origin: the save
- * itself is asked (its author, the player, always sees it), and so it is here.
+ * Save data model that shows a folded concentration save's result as on its own card.
+ * dnd5e asks the origin (the GM's prompt) for displayResult, which hid it from the saving player.
  */
 export function withConcentrationResult(Base) {
   const Subclass = class extends Base {
@@ -33,30 +27,28 @@ export function withConcentrationResult(Base) {
   return named(Subclass, Base);
 }
 
-/**
- * A prompt's button as the roll box it asks for (roll-call.hbs), or null for one that isn't a check
- * or a save (dnd5e's button stays). Its DC where dnd5e shows it (the prompt's challenge), and to
- * who makes a concentration save (its own save shows it). A concentration save is made by the
- * prompt's actor's owner: others wait for it; a broadcast request, by anyone, for their tokens.
- * @this {PromptMessageData}
- */
-function callOf(button) {
+/** A prompt button's type, as the roll box it is drawn as. */
+const CALL_KINDS = { concentration: "save", save: "save", check: "check", skill: "check", tool: "check" };
+
+/** A prompt's button as its roll box (roll-call.hbs), or null when it isn't a check or a save. */
+function callOf(prompt, button) {
   const concentration = button.type === "concentration";
-  const kind = (concentration || (button.type === "save")) ? "save" : (["check", "skill", "tool"].includes(button.type) ? "check" : null);
+  const kind = CALL_KINDS[button.type] ?? null;
   if ( !kind ) return null;
-  const actor = this.broadcast ? null : this.parent.getAssociatedActor();
+  const actor = prompt.broadcast ? null : prompt.parent.getAssociatedActor();
   const owner = !!actor?.isOwner;
-  const dc = (this.parent.shouldDisplayChallenge || (concentration && owner)) ? Number(button.dc) || null : null;
+  const dc = (prompt.parent.shouldDisplayChallenge || (concentration && owner)) ? Number(button.dc) || null : null;
   const system = { ability: button.ability, skill: button.skill, tool: button.tool, type: concentration ? "concentration" : null };
   const [text, context] = titleFrom(kind, system, dc) ?? [];
   if ( !text ) return null;
   const label = [text, context].filter(Boolean).join(" · ");
-  const waits = concentration && !this.broadcast && !owner;
-  // A concentration save's bonus, for who observes the actor (its sheet shows it).
+  const waits = concentration && !prompt.broadcast && !owner;
+  // Only for who observes the actor: the sheet shows it to them anyway.
   const bonus = (concentration && actor?.testUserPermission(game.user, "OBSERVER")) ? actor.system.attributes?.concentration?.save : null;
   const badge = Number.isFinite(bonus) ? `${bonus < 0 ? "−" : "+"}${Math.abs(bonus)}` : null;
+  const later = prompt.broadcast ? game.user.isGM : !savesAreMine(actor);
   return {
-    kind, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge }, die: "fa-dice-d20",
+    kind, later, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge }, die: "die",
     label: format("STEADY_ROLLS.Roll.Call", { roll: label }),
     waiting: waits ? format("STEADY_ROLLS.Roll.Waiting", { name: actor?.name ?? "" }) : null
   };
@@ -67,8 +59,7 @@ export function withConcentrationSave(Base) {
   const roll = Base.metadata.actions.roll;
 
   /**
-   * A concentration button rolls for the prompt's actor with the prompt as the save's origin
-   * (dnd5e's own roll passes no message data); other buttons, and broadcast prompts, as dnd5e.
+   * Rolls a concentration save with the prompt as its origin; dnd5e's own roll passes no message data.
    * @this {PromptMessageData}
    */
   async function rollFrom(event, target) {
@@ -95,14 +86,13 @@ export function withConcentrationSave(Base) {
     }
 
     /**
-     * Once rolled, the saves this user can see, in place of the concentration button, each with
-     * whether it can break concentration (a failed save, by an owner).
+     * The saves this user can see, in place of the concentration button, with whether each can break concentration.
      * @inheritDoc
      */
     async _prepareContext(options) {
       const context = await super._prepareContext(options);
       for ( const button of context.buttons ?? [] ) {
-        const call = callOf.call(this, this.buttons[button.index] ?? button);
+        const call = callOf(this, this.buttons[button.index] ?? button);
         if ( call ) button.call = { ...call, action: button.action, index: button.index };
       }
       if ( !asksConcentration(this) || !summariesOn() ) return context;

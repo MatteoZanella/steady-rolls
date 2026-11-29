@@ -1,22 +1,17 @@
-{{!--
-    A reroll, as a roll box under dnd5e's name header: its caption (a reroll, of which roll, and of
-    which die: "Reroll · Dwarven Thrower · d20 rerolled"); its bar, Undo at the start while it can be
-    undone (controls first), the die before and after at the end, where a total sits (lists read
-    from the right). Undone, the new value is the one crossed out.
---}}
+{{!-- A reroll as a roll box: caption, Undo while it can be undone, then the die before and after. Undone, the new value is crossed out. --}}
 <section class="icon-row steady-rolls-roll steady-rolls-reroll{{#if undone}} undone{{/if}}">
     {{> "modules/steady-rolls/templates/caption.hbs" caption }}
     <span class="steady-rolls-bar">
         {{#if undoable}}
         <button type="button" class="steady-rolls-quiet steady-rolls-undo" data-action="undo"
                 aria-label="{{ localize "STEADY_ROLLS.Reroll.Undo" }}" data-tooltip>
-            <i class="fa-solid fa-clock-rotate-left" inert></i>
+            {{{ steady-rolls-icon "undo" }}}
         </button>
         {{/if}}
         <span class="steady-rolls-reroll-dice dice-tooltip">
             <ol class="dice-rolls">
                 <li class="{{ before.classes }}"><span class="steady-rolls-face">{{ before.value }}</span></li>
-                <li class="steady-rolls-arrow"><i class="fa-solid fa-arrow-right-long" inert></i></li>
+                <li class="steady-rolls-arrow">{{{ steady-rolls-icon "fa-arrow-right-long" }}}</li>
                 <li class="{{ after.classes }}"><span class="steady-rolls-face">{{ after.value }}</span></li>
             </ol>
         </span>

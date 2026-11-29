@@ -3,7 +3,6 @@
 <p class="supplement steady-rolls-on-save"><strong>{{ localize "DND5E.SAVE.OnSave" }}</strong> {{ onSave }}</p>
 {{/if}}
 
-{{!-- The roll's row: its tag (magical or mundane), then the icon of each type, tinted with its colour, by the total. --}}
 <section class="icon-row steady-rolls-roll">
     {{> "modules/steady-rolls/templates/tag.hbs" tag }}
     {{#if tag.text}}<span class="steady-rolls-tag-text">{{ tag.text }}</span>{{/if}}
@@ -18,7 +17,7 @@
     {{/unless}}
 </section>
 
-{{!-- dnd5e's tray, only where the module doesn't draw the card: for the selected tokens. --}}
+{{!-- dnd5e's tray, only where the module doesn't draw the card. --}}
 {{#if showTray}}
 <damage-application class="dnd5e2"></damage-application>
 {{/if}}

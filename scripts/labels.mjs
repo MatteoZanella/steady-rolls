@@ -1,11 +1,8 @@
 /**
- * Names the parts of a d20 roll's breakdown (attacks, checks, saves, initiative). Labels are
- * kept in the roll's options and written into the breakdown when it renders, so the formula
- * itself stays untouched (no `[flavor]` in dialogs or for other modules). The merged effect
- * bonus (`@ruleBonus`) is split per effect only when the pieces rebuild dnd5e's formula, so the
- * total never changes.
+ * Names the parts of a d20 roll's breakdown. Labels live in the roll's options, not as `[flavor]`
+ * in the formula, so dialogs and other modules see it untouched.
  */
-import { MODULE_ID, localize } from "./common.mjs";
+import { MODULE_ID, element, icon, localize, typeStyle } from "./common.mjs";
 import { breakdownsOf } from "./rebuild.mjs";
 
 const PLAIN_NUMBER = /^\s*[+-]?\d+\s*$/;
@@ -13,7 +10,7 @@ const SINGLE_TERM = /^\s*[+-]?[\w@.]+\s*$/;
 
 const normalize = formula => String(formula ?? "").replace(/\s+/g, " ").trim();
 
-/** Whether pieces add up to a formula: the same terms, in any order, with roll data resolved. */
+/** Whether pieces have the same terms as a formula, in any order. */
 function sameSum(pieces, formula, data = {}) {
   const terms = f => normalize(Roll.replaceFormulaData(String(f), data, { missing: "0" }))
     .split(" + ").sort().join("|");
@@ -37,9 +34,8 @@ const LABELS = {
 };
 
 /**
- * What a d20 roll is: its actor, item, ability, and where dnd5e takes its effect bonus from
- * (rule category and actor fields, as in AttackActivity#getAttackData and Actor5e's check and
- * save builders). No `fields` when the roll is of another kind: the bonus is then not split.
+ * A d20 roll's actor, item, ability, and where dnd5e takes its effect bonus from (mirrors
+ * AttackActivity#getAttackData and Actor5e's check/save builders). No `fields`: no split.
  */
 function source(process, config) {
   // dnd5e mixes "abilityCheck" and "AbilityCheck" in hook names.
@@ -93,9 +89,7 @@ function splitField(actor, path) {
   if ( base ) pieces.push({ formula: String(base), label: localize("DND5E.Bonus") });
   for ( const effect of actor.appliedEffects ?? [] ) {
     for ( let change of effect.system?.changes ?? effect.changes ?? [] ) {
-      // Old keys (system.bonuses.rsak.attack) apply to the new fields: dnd5e maps them only while
-      // applying (its protected _applyChangeShim, no public equivalent). Without it, such a bonus
-      // is left unsplit, under a generic label.
+      // dnd5e maps legacy keys (system.bonuses.rsak.attack) only in the protected _applyChangeShim.
       change = effect._applyChangeShim?.(change) ?? change;
       if ( (change.key === key) && ((change.type ?? "add") === "add") && change.value ) {
         pieces.push({ formula: String(change.value), label: effect.name });
@@ -123,7 +117,7 @@ function oneTerm(formula) {
   return SINGLE_TERM.test(formula) ? formula.trim() : `(${formula})`;
 }
 
-/** dnd5e.postBuildD20TestRollConfig: each time a d20 roll's parts are built. */
+/** dnd5e.postBuildD20TestRollConfig: label each part, splitting @ruleBonus per effect when it adds up. */
 export function onPostBuildD20(process, config) {
   if ( !Array.isArray(config.parts) ) return;
   const from = source(process, config);
@@ -150,9 +144,8 @@ export function onPostBuildD20(process, config) {
 }
 
 /**
- * dnd5e.preRollInitiative: initiative rolled from the combat tracker is built without the
- * roll builder, so the labels are added here, from the same parts. The roll is already built,
- * so the effect bonus is named only when it comes from a single source.
+ * dnd5e.preRollInitiative: the combat tracker skips the roll builder. The roll is already built,
+ * so the effect bonus is named only when it has a single source.
  */
 export function onPreRollInitiative(actor, roll) {
   if ( !roll || roll.options?.[MODULE_ID]?.labels ) return;
@@ -169,22 +162,61 @@ export function onPreRollInitiative(actor, roll) {
   }) };
 }
 
+/** Replace dnd5e's damage type image with the card's tinted type icon. */
+function typeIcon(img) {
+  const src = img.getAttribute("src");
+  const { damageTypes = {}, healingTypes = {} } = CONFIG.DND5E;
+  const [key, config] = Object.entries({ ...damageTypes, ...healingTypes }).find(([, c]) => c.icon === src) ?? [];
+  const span = element("span", "steady-rolls-type", { role: "img", ariaLabel: img.alt });
+  span.dataset.tooltip = img.alt;
+  const style = key ? typeStyle(key, config.color?.css) : "";
+  if ( style ) span.setAttribute("style", style);
+  span.append(icon(src));
+  return span;
+}
+
+/** Parse dnd5e's "+3" / "−2" (it may use a minus sign or dash). */
+const modifierValue = text => Number(String(text).trim().replace(/^[−–]/, "-"));
+
 /**
- * Write a roll's labels into its breakdown: dice rows and constant rows, in roll order.
- * Skipped when the roll's terms do not match the labels (e.g. a formula split into more terms).
+ * Group two or more modifier badges with their sum. Not a .tooltip-part: other modules count
+ * those (rebuild.mjs, dice.mjs).
+ */
+function totalModifiers(breakdown) {
+  const tooltip = breakdown.querySelector(".dice-tooltip") ?? breakdown;
+  if ( tooltip.querySelector(":scope > .steady-rolls-modifiers") ) return;
+  const badges = [...tooltip.querySelectorAll(":scope > .constant-term")];
+  const values = badges.map(b => modifierValue(b.querySelector(".total .value")?.textContent));
+  if ( (values.length < 2) || values.some(Number.isNaN) ) return;
+  const sum = values.reduce((a, b) => a + b, 0);
+  const group = element("div", "steady-rolls-modifiers");
+  badges[0].before(group);
+  const list = element("div", "steady-rolls-badges");
+  list.append(...badges);
+  const total = element("div", "total steady-rolls-sum");
+  total.dataset.tooltip = total.ariaLabel = localize("STEADY_ROLLS.Modifiers");
+  // Same markup as dnd5e's formatModifier.
+  const value = element("span", "value");
+  value.append(element("span", "sign", { textContent: (sum < 0) ? "-" : "+" }), String(Math.abs(sum)));
+  total.append(value);
+  group.append(list, total);
+}
+
+/**
+ * Write a roll's labels into its breakdown; skipped when its terms don't match the labels.
  * @param {ChatMessage5e} message
  * @param {HTMLElement} root           The message's card, or its summary in another card.
- * @param {HTMLElement|null} [own]     That summary: only this message's breakdowns are labelled.
+ * @param {HTMLElement|null} [summary]     That summary: only this message's breakdowns are labelled.
  */
-export function labelBreakdowns(message, root, own = null) {
+export function labelBreakdowns(message, root, summary = null) {
   const { NumericTerm, OperatorTerm } = foundry.dice.terms;
-  const breakdowns = breakdownsOf(root, own);
+  const breakdowns = breakdownsOf(root, summary);
+  for ( const img of breakdowns.flatMap(b => [...b.querySelectorAll(".tooltip-part .total > img[alt]")]) ) {
+    img.replaceWith(typeIcon(img));
+  }
   message.rolls.forEach((roll, i) => {
     const labels = roll.options?.[MODULE_ID]?.labels;
     const breakdown = breakdowns[i];
-    // A d20 test's die says what it is ("d20", muted, by CSS), as its bonuses say theirs.
-    const d20 = roll.validD20Roll ? breakdown?.querySelector(".tooltip-part:not(.constant-term) .total .label") : null;
-    if ( d20 && !d20.textContent.trim() ) d20.textContent = `d${roll.d20.faces}`;
     if ( !labels?.length || !breakdown ) return;
     const terms = roll.terms.filter(t => !(t instanceof OperatorTerm));
     if ( terms.length !== labels.length + 1 ) return; // The d20, then one term per part.
@@ -197,4 +229,5 @@ export function labelBreakdowns(message, root, own = null) {
     if ( constantRows.length !== constants.length ) return;
     constants.forEach((t, k) => write(constantRows[k].querySelector(".flavor"), labelOf.get(t)));
   });
+  breakdowns.forEach(totalModifiers);
 }

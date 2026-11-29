@@ -149,7 +149,7 @@ describe("a card's target list", () => {
     expect(missed.actor.applyDamage).not.toHaveBeenCalled();
   });
 
-  it("on a save card, leaves out a target still to save, and says so; who saved takes half", async () => {
+  it("on a save card, leaves out a target still to save; who saved takes half", async () => {
     game.user.isGM = true;
     const [saved, failed, waiting] = [token("saved"), token("failed"), token("waiting")];
     const save = t => new Message({ type: "save", getAssociatedToken: () => t });
@@ -159,7 +159,6 @@ describe("a card's target list", () => {
     });
     expect([saved, failed].map(t => cell(t).textContent)).toEqual(["14", "28"]);
     expect(cell(waiting).textContent).toBe(""); // Its row's own slot shows the hourglass.
-    expect(html.querySelector(".steady-rolls-hint").textContent).toContain('"count":1');
     apply().click();
     await new Promise(resolve => setTimeout(resolve));
     expect(waiting.actor.applyDamage).not.toHaveBeenCalled();
@@ -198,8 +197,11 @@ describe("a card's target list", () => {
     expect(html.querySelector(".steady-rolls-hp").textContent).toBe("DND5E.HP 30 → 16"); // For the GM.
     expect(counted()).toEqual([true, true]);
     expect(html.querySelector(".steady-rolls-drawer .steady-rolls-resolves").textContent).toBe("×1"); // On Auto, what it comes to: a hit's ×1.
+    const lands = () => cell(tough).querySelector(".steady-rolls-digits").classList.contains("steady-rolls-landed");
+    expect(lands()).toBe(false); // Drawn again (opened), the same amount: it doesn't land again.
     press('.steady-rolls-drawer .multiplier-button[value="2"]');
     expect(cell(tough).textContent).toBe("28"); // What was rolled, times 2, halved by its resistance.
+    expect(lands()).toBe(true); // Changed: it lands, as a total.
     expect(cell(tough).querySelector(".steady-rolls-amount").dataset.tooltip).toContain("STEADY_ROLLS.Amount.Set"); // Set by hand: marked, said on hover.
     expect("steadyRollsSet" in cell(tough).querySelector(".steady-rolls-amount").dataset).toBe(true);
     expect(counted()).toEqual([true, true]);
@@ -259,6 +261,44 @@ describe("a card's target list", () => {
     expect(row(hit, ".steady-rolls-remove")).toBeNull();
     expect(apply()).toBeNull();
     expect(html.querySelector(".steady-rolls-applied").textContent).toContain("STEADY_ROLLS.Apply.Done");
+  });
+
+  it("applies to one target from its drawer; then its Undo, its choices still shown but disabled, its defences still by its name", async () => {
+    game.user.isGM = true;
+    const [tough, other] = [token("tough", { resistant: true }), token("other")];
+    const { damage, host, html, row } = await card({ tokens: [tough, other] });
+    row(tough, "").closest("[data-key]").click(); // Its drawer.
+    const one = () => row(tough, ".steady-rolls-drawer > .steady-rolls-one-bar > .steady-rolls-one");
+    expect(one().matches(".steady-rolls-one-apply:not(:disabled)")).toBe(true);
+    expect(row(tough, ".steady-rolls-one-what").textContent).toContain("STEADY_ROLLS.Amount.damage"); // What it gives.
+    one().click();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(tough.actor.applyDamage).toHaveBeenCalledTimes(1);
+    expect(other.actor.applyDamage).not.toHaveBeenCalled();
+    record(damage, tough, [{ amount: 14, hp: { value: -14 } }]);
+    (await import("../scripts/list.mjs")).showAmounts(host, html);
+    expect(one().matches(".steady-rolls-one-undo")).toBe(true);
+    expect(row(tough, ".steady-rolls-one-what").textContent).toContain("STEADY_ROLLS.Target.Given");
+    expect(html.querySelector(".steady-rolls-targets").hasAttribute("data-steady-rolls-folded")).toBe(false); // Stays open.
+    const multipliers = [...row(tough, ".damage-multipliers").children];
+    expect(multipliers.every(b => b.disabled)).toBe(true);
+    expect(multipliers.find(b => b.ariaPressed === "true")?.value).toBe(""); // Auto, as applied.
+    expect(row(tough, ".steady-rolls-drawer .steady-rolls-source").disabled).toBe(true);
+    expect(row(tough, ".steady-rolls-defences .steady-rolls-defence")).not.toBeNull();
+  });
+
+  it("with some given and some still to give, puts Undo all beside Apply, as its icon", async () => {
+    game.user.isGM = true;
+    const [given, rest] = [token("given"), token("rest")];
+    const { damage, host, html } = await card({ tokens: [given, rest] });
+    expect(html.querySelector(".steady-rolls-undo-all")).toBeNull(); // Nothing given yet.
+    record(damage, given, [{ amount: 28, hp: { value: -28 } }]);
+    (await import("../scripts/list.mjs")).showAmounts(host, html);
+    const [apply, undo] = html.querySelectorAll(".steady-rolls-apply > button");
+    expect(apply.textContent).toContain("STEADY_ROLLS.Apply.One");
+    expect(undo.matches(".steady-rolls-undo-all")).toBe(true);
+    expect(undo.ariaLabel).toContain("STEADY_ROLLS.Apply.UndoAll");
+    expect(html.querySelector(".steady-rolls-applied")).toBeNull(); // Not all given: no Undo all line.
   });
 
   it("gives a save card's effect by outcome: a failure gets it, a success only if dnd5e applies it on a save; Apply gives damage and effect", async () => {
@@ -354,6 +394,21 @@ describe("a card's target list", () => {
     expect(stack().querySelector(".steady-rolls-fx-more")).toBeNull();
     // A click on the stack opens the row's drawer.
     expect(stack().matches("[data-steady-rolls-drawer]")).toBe(true);
+  });
+
+  it("stacks a folded pill's given effects two at most: two as two, three as the first and \"+2\", gold as they are", async () => {
+    const { effectStack } = await import("../scripts/effects.mjs");
+    const given = ["a", "b", "c"].map(id => ({ effect: { ...SLOWED, id, uuid: `Item.spell.ActiveEffect.${id}`, name: id, img: `${id}.webp` }, on: true, applied: {} }));
+    const images = stack => [...stack.querySelectorAll("img")].map(i => i.getAttribute("src"));
+    const two = effectStack(given.slice(0, 2), { limit: 2, folded: true });
+    expect(images(two)).toEqual(["a.webp", "b.webp"]);
+    expect(two.querySelector(".steady-rolls-fx-more")).toBeNull();
+    const three = effectStack(given, { limit: 2, folded: true });
+    expect(three.matches(".steady-rolls-fold-fx")).toBe(true);
+    expect(images(three)).toEqual(["a.webp"]);
+    const more = three.querySelector(".steady-rolls-fx-more");
+    expect(more.textContent).toBe("+2");
+    expect(more.dataset.steadyRollsState).toBe("applied"); // All it stands for given: gold as they are.
   });
 
   it("is drawn again only for what its rows show of an actor that changed: not a Legendary Resistance spent, an item's uses, an effect's duration", async () => {
@@ -585,7 +640,7 @@ describe("a card's list for this user", () => {
     const row = (t, outcome) => ({ key: t.uuid, name: t.actor.name, outcome, target: true });
     const list = targetList(host, [row(mine, "hit"), row(watched, "miss"), row(theirs, "miss"), { ...row(theirs, "unknown"), key: "gone" }]);
     expect(list.rows.map(r => [r.name, r.access])).toEqual([["mine", "act"], ["watched", "see"]]);
-    expect(list.pills.map(p => p.glance?.icon ?? null)).toEqual(["fa-xmark", null]); // A miss; nothing known.
+    expect(list.pills.map(p => p.glance?.icon ?? null)).toEqual(["fa-solid fa-xmark", null]); // A miss; nothing known.
     expect(list.count).toBe(4);
   });
 
@@ -601,11 +656,12 @@ describe("a card's list for this user", () => {
     const pill = data => targetList(host, [{ key: theirs.uuid, name: "theirs", target: true, ...data }]).pills[0];
     // attackRollVisibility "all": the AC on a shield, red on a miss; "hideAC": the miss alone.
     expect(pill({ outcome: "miss", ac: 15, shield: { label: "Miss · AC 15" } }).glance).toMatchObject({ text: "15", kind: "fa-shield", tone: "bad" });
-    expect(pill({ outcome: "miss", ac: null }).glance).toMatchObject({ icon: "fa-xmark", tone: "bad" });
+    expect(pill({ outcome: "miss", ac: null }).glance).toMatchObject({ icon: "fa-solid fa-xmark", tone: "bad" });
     expect([pill({ outcome: "miss" }), pill({ outcome: "hit" }), pill({ outcome: "unknown" })].map(p => p.rest)).toEqual(["nothing", null, null]);
-    expect([pill({ pending: true }), pill({ result: "success" }), pill({ result: "failure" })].map(p => p.rest)).toEqual(["waiting", "nothing", null]);
+    expect([pill({ outcome: "pending" }), pill({ outcome: "rolling" }), pill({ outcome: "success" }), pill({ outcome: "resisted" }), pill({ outcome: "failure" })].map(p => p.rest))
+      .toEqual(["waiting", "waiting", "nothing", "nothing", null]);
     activity.damage.onSave = "half"; // Half on a success: something to give.
-    expect(pill({ result: "success" }).rest).toBeNull();
+    expect(pill({ outcome: "success" }).rest).toBeNull();
   });
 });
 

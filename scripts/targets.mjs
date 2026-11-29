@@ -1,15 +1,6 @@
 /**
- * Targets from templates: once an activity's template is placed, the tokens inside become the
- * user's targets and the targets of its item card, as if targeted before the use. The card's
- * targets are what its save and damage buttons use. An activity that affects allies or enemies
- * only takes those, by disposition, as dnd5e's region behaviors do. While the template is being
- * placed, the user's targets are released and the tokens it would target show faint target
- * arrows, drawn only on this client, with walls taken into account as on the placed template;
- * cancelling brings the targets back. The preview itself is drawn cut by walls too, as the placed
- * template will be: dnd5e's preview ignores them. Area template aids, each on its own: the
- * targets; snapping to square corners and edges, ties going one way; a template in its damage
- * type's colour; areas thinner than a square (walls) outlined; a right-click while placing asking
- * before skipping the template.
+ * Area templates: tokens inside a placed template become the user's and the item card's targets (by
+ * disposition, as dnd5e's region behaviors), with preview arrows, wall-cut previews and other aids.
  */
 import { editsTargets, targetsToken } from "./access.mjs";
 import { named } from "./common.mjs";
@@ -87,17 +78,14 @@ function showArrows(tokens) {
   for ( const token of shown ) if ( !arrows.has(token) ) arrows.set(token, token.addChild(previewArrows(token)));
 }
 
-/**
- * dnd5e.preCreateMeasuredTemplate: an activity's template is about to be placed. It takes the
- * colour of its damage type (an aid), in its preview and once placed (onCreateTemplate).
- */
+/** dnd5e.preCreateMeasuredTemplate: colour the template by its damage type (an aid). */
 export function onPreCreateTemplate(activity, config) {
   const color = templateAid("colors") && damageColor(activity);
   if ( color && config ) config.color = color;
   placement = { activity, previews: new Set(), targeting: enabled() };
 }
 
-/** The colour of an activity's first damage or healing type, as dnd5e defines it, as CSS. */
+/** The colour of an activity's first damage or healing type, as CSS. */
 export function damageColor(activity) {
   const { damageTypes, healingTypes } = CONFIG.DND5E;
   const parts = [...(activity.damage?.parts ?? []), ...(activity.healing ? [activity.healing] : [])];
@@ -111,9 +99,8 @@ export function damageColor(activity) {
 }
 
 /**
- * refreshRegion, for dnd5e's templates: thin ones outlined (an aid). Its previews are cut by walls,
- * as the placed template, with arrows on the tokens they would target (an aid), the user's targets
- * released when the first preview shows and kept to restore on cancel.
+ * refreshRegion, for dnd5e's templates: outline thin ones, cut previews by walls and show preview
+ * arrows (aids). The user's targets are released at the first preview and kept to restore on cancel.
  */
 export function onRefreshRegion(region) {
   const flags = region.document.flags;
@@ -134,16 +121,15 @@ export function onRefreshRegion(region) {
   arrowsNextFrame();
 }
 
-/** When the arrows were last worked out, and the later scan asked meanwhile (arrowsNextFrame). */
+/** When the arrows were last worked out, and the scan pending meanwhile. */
 const scanned = { at: -Infinity, timer: null };
 
 /** At most one scan per frame or so. */
 const ARROWS_MS = 32;
 
 /**
- * The arrows on the tokens the previews would target: at once, then at most once per frame (a
- * preview is refreshed on every move of the mouse, and the scan covers every token of the scene);
- * the last move always counted.
+ * Rescan the arrows at once, then at most once per frame: a preview refreshes on every mouse move and
+ * the scan covers every token. The last move always counts.
  */
 function arrowsNextFrame() {
   const scan = () => {
@@ -156,13 +142,12 @@ function arrowsNextFrame() {
   scanned.timer ??= setTimeout(scan, wait);
 }
 
-/** dnd5e's placed template: restricted for movement, so walls cut it. Its preview isn't. */
+/** dnd5e's placed template is restricted for movement, so walls cut it; its preview isn't. */
 const RESTRICTION = { enabled: true, type: "move" };
 
 /**
- * Draw a preview as dnd5e will place it: restricted like the placed template, on the viewed level.
- * Foundry's own region code computes the wall cut, again as it moves and turns, as for the placed
- * template and for one dragged; dnd5e takes just the preview's shapes when it is placed.
+ * Draw a preview restricted like the placed template, on the viewed level; Foundry's region code
+ * computes the wall cut. dnd5e takes just the preview's shapes when placing.
  */
 function drawAsPlaced(preview) {
   if ( preview.document.restriction.enabled ) return;
@@ -171,7 +156,7 @@ function drawAsPlaced(preview) {
   preview.renderFlags.set({ refreshShapes: true });
 }
 
-/** A preview of thin lines covers no square: drawn as its shape, as the placed template (onCreateTemplate). */
+/** A preview of thin lines covers no square, so draw its shape, as the placed template. */
 function drawThin(preview) {
   const document = preview.document;
   if ( (document.highlightMode === "shapes") || !document.shapes.length || !document.shapes.every(isThin) ) return;
@@ -184,7 +169,7 @@ function isThin(shape) {
   return (shape.type === "line") && (shape.width < canvas.grid.size);
 }
 
-/** dnd5e.createMeasuredTemplate: the placed template looks as its preview: colour, thin lines. */
+/** dnd5e.createMeasuredTemplate: the placed template keeps its preview's colour and thin outline. */
 export function onCreateTemplate(activity, regions) {
   const color = templateAid("colors") && damageColor(activity);
   for ( const region of regions ) {
@@ -193,10 +178,10 @@ export function onCreateTemplate(activity, regions) {
   }
 }
 
-/** Outlines of thin templates: a wall an inch thick is drawn 2.5 px wide on a 150 px grid. */
+/** Outlines of thin templates: a wall an inch thick is 2.5 px wide on a 150 px grid. */
 const outlines = new WeakMap();
 
-/** Outline a template of thin lines, so it shows; its area stays the same. Off: no outline. */
+/** Outline a template of thin lines so it shows; its area stays the same. */
 function outline(region, on) {
   let graphics = outlines.get(region);
   const shapes = region.document.shapes;
@@ -218,10 +203,8 @@ function outline(region, on) {
 let asking = null;
 
 /**
- * Join Foundry's placement through the callbacks dnd5e leaves unset. onMove snaps the template to
- * square corners and edges (an aid), and holds it still while asking whether to skip it. preSkip:
- * Foundry skips a template on a right press, so a right drag can't pan; instead a right click (a
- * release where the map didn't pan) asks first (an aid). Escape still skips at once.
+ * Join Foundry's placement through the callbacks dnd5e leaves unset. Foundry skips on a right press, so a
+ * right drag couldn't pan; instead a right click that didn't pan asks first. Escape still skips at once.
  */
 function joinPlacement(preview) {
   const context = canvas.regions._placementContext;
@@ -230,7 +213,7 @@ function joinPlacement(preview) {
   if ( templateAid("stop") ) context.preSkip ??= onRightPress;
 }
 
-/** Snapping on a square's corners and edges, not its centre: an area's origin, as the rules place it. */
+/** Snap to a square's corners and edges, not its centre: an area's origin, as the rules place it. */
 function edges() {
   const M = CONST.GRID_SNAPPING_MODES;
   return M.VERTEX | M.EDGE_MIDPOINT;
@@ -248,9 +231,8 @@ function onPlacementMove({ shape, position, snap }) {
 }
 
 /**
- * Off a grid point, so no square's centre lies on the edge of an area along the grid: a tie the
- * half-square rule can't settle, which Foundry counts for both squares (a 5 ft line along a grid
- * line covers two rows). Every tie then goes one way. Just past Foundry's 0.75 px tolerance.
+ * Off a grid point, so no square's centre lies on an area's edge: Foundry counts such a tie for both squares
+ * (a 5 ft line along a grid line covers two rows). Just past Foundry's 0.75 px tolerance.
  */
 const NUDGE = { x: 0.8, y: 0.8 };
 
@@ -262,10 +244,7 @@ export function nudge(point, grid) {
   return { x: point.x + NUDGE.x, y: point.y + NUDGE.y };
 }
 
-/**
- * preUpdateRegion: a placed template moved later, with the region tools, is nudged off the grid
- * point Foundry snapped it to (an aid), on its own scene's grid.
- */
+/** preUpdateRegion: nudge a placed template moved with the region tools off the grid point Foundry snapped it to. */
 export function onPreUpdateRegion(region, changes) {
   const grid = region.parent?.grid;
   if ( !region.flags.dnd5e?.activity || !changes.shapes || !templateAid("snap") || !grid || grid.isGridless ) return;
@@ -307,9 +286,8 @@ async function askToStop() {
 }
 
 /**
- * destroyRegion: placement over, the arrows go; if cancelled, the targets come back. Foundry
- * destroys a cancelled preview while its placement is still open, a skipped one (a right-click
- * without asking) emptied of its shape, a placed one after, with it.
+ * destroyRegion: the arrows go; if cancelled, the targets come back. Foundry destroys a cancelled preview
+ * while placement is still open, a skipped one emptied of its shape, a placed one after placement.
  */
 export function onDestroyRegion(region) {
   if ( !placement?.previews.delete(region) ) return;
@@ -347,8 +325,7 @@ export function onPostUseTemplate(activity, usageConfig, results) {
 
 /**
  * Usage card: remembers itself while its Place Template button places one. With a target list, the
- * button goes to the list's caption, for who may change the card's targets only (its author, the
- * GM): placing it gives the card its targets, which is what it is for there.
+ * button moves to the list's caption, only for who may change the card's targets.
  */
 export function withTemplateTargets(Base) {
   const Subclass = class extends Base {

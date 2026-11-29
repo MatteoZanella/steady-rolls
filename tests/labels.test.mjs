@@ -72,6 +72,37 @@ describe("labelBreakdowns", () => {
     expect(root.querySelector(".label").textContent).toBe("d20");
   });
 
+  it("adds up two or more modifiers after their badges, apart from the parts", async () => {
+    const { labelBreakdowns } = await load();
+    document.body.innerHTML = `
+      <div class="card"><div class="roll-breakdown"><div class="dice-tooltip">
+        <section class="tooltip-part"><div class="total"><span class="value">14</span></div></section>
+        <section class="tooltip-part constant-term"><div class="total"><span class="value">+3</span></div></section>
+        <section class="tooltip-part constant-term"><div class="total"><span class="value">−1</span></div></section>
+      </div></div></div>`;
+    const root = document.querySelector(".card");
+    const message = { rolls: [new D20Roll("1d20 + 3 - 1", {}, {})] };
+    labelBreakdowns(message, root);
+    labelBreakdowns(message, root);
+    const totals = root.querySelectorAll(".dice-tooltip > .steady-rolls-modifiers");
+    expect(totals).toHaveLength(1);
+    expect(totals[0].querySelectorAll(".steady-rolls-badges > .constant-term")).toHaveLength(2);
+    expect(totals[0].querySelector(".steady-rolls-sum .value").textContent).toBe("+2");
+    expect(totals[0].querySelector(".steady-rolls-sum .value > .sign").textContent).toBe("+");
+    expect(root.querySelectorAll(".tooltip-part:not(.constant-term)")).toHaveLength(1);
+  });
+
+  it("adds no total for a single modifier", async () => {
+    const { labelBreakdowns } = await load();
+    document.body.innerHTML = `
+      <div class="card"><div class="roll-breakdown"><div class="dice-tooltip">
+        <section class="tooltip-part constant-term"><div class="total"><span class="value">+3</span></div></section>
+      </div></div></div>`;
+    const root = document.querySelector(".card");
+    labelBreakdowns({ rolls: [new D20Roll("1d20 + 3", {}, {})] }, root);
+    expect(root.querySelector(".steady-rolls-modifiers")).toBeNull();
+  });
+
   it("leaves the breakdown alone when the roll's terms don't match the labels", async () => {
     const { labelBreakdowns } = await load();
     const roll = new D20Roll("1d20 + 3 + 2", {}, { [MODULE]: { labels: ["Strength"] } });

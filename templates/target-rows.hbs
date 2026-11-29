@@ -1,76 +1,71 @@
-{{!-- A save button's action: dnd5e's, or a group of them (several abilities) with its menu. --}}
+{{!-- A save button's action: dnd5e's, or a group (several abilities) with its menu. --}}
 {{#*inline "saveAction"}}
 {{#if (and canGroup (not singleton))}}data-group data-forward-action="{{ action }}"
 {{else}}{{ dnd5e-dataset dataset }} data-action="{{ action }}" data-index="{{ index }}"{{/if}}
 {{/inline}}
-{{!-- What a pill tells of its target (list.mjs glanceOf): an outcome's mark, a save's total, or what is still to come. --}}
+{{!-- A pill's mark (list.mjs glanceOf): an outcome, a save's total, or what is still to come. --}}
 {{#*inline "glance"}}
 <span class="steady-rolls-glance" {{#if tone}}data-tone="{{ tone }}"{{/if}} role="img" aria-label="{{ label }}" data-tooltip>
-    {{#if icon}}<i class="fa-solid {{ icon }}" inert></i>{{else}}{{#if kind}}<i class="fa-solid {{ kind }} steady-rolls-kind" inert></i>{{/if}}{{ text }}{{/if}}
+    {{#if icon}}{{{ steady-rolls-icon icon }}}{{else}}{{#if kind}}{{{ steady-rolls-icon kind "steady-rolls-kind" }}}{{/if}}{{ text }}{{/if}}
 </span>
 {{/inline}}
-{{!--
-    A card's targets, as a table (list.mjs): the caption (Targets · n, or a save card's save and
-    DC) with the Place Template button, then a row per
-    target: avatar, name and defences; outcome in the middle (hit or miss with armor class; a save,
-    its owner's Roll button, which the whole row is, an hourglass); its effects and what it takes
-    (last, as every amount), filled in by list.mjs; on the
-    avatar, its remove or undo button. A row for each target this user may see into; the others
-    as pills on one wrapping line: who, and what dnd5e lets this user know (list.mjs glanceOf).
-    On a save card, the Save button; then Apply. Context: targetList.
---}}
+{{!-- A card's target list (list.mjs): caption, a row per target this user may see into, the rest as pills,
+    then the Save and Apply buttons. Context: targetList. --}}
 {{#with targetList}}
 <div class="steady-rolls-targets" {{#if caption}}data-steady-rolls-saves{{/if}}>
     <div class="steady-rolls-caption">
         {{#if caption}}
-        {{#if caption.icon}}<i class="fa-solid {{ caption.icon }}" inert></i>{{/if}}<span {{#if caption.tooltip}}data-tooltip="{{ caption.tooltip }}"{{/if}}>{{ caption.label }}</span>{{#if caption.context}}<span class="steady-rolls-context">{{ caption.context }}</span>{{/if}}
+        {{#if caption.icon}}{{{ steady-rolls-icon caption.icon }}}{{/if}}<span {{#if caption.tooltip}}data-tooltip="{{ caption.tooltip }}"{{/if}}>{{ caption.label }}</span>{{#if caption.context}}<span class="steady-rolls-context">{{ caption.context }}</span>{{/if}}
+        {{#with caption.onSave}}{{{ steady-rolls-icon icon "steady-rolls-on-save-icon" label=label }}}{{/with}}
         {{else}}
-        <span>{{ localize "DND5E.TargetPl" }}</span><span class="steady-rolls-context">{{ count }}</span>
+        {{!-- Keeps the label column aligned with the other captions. --}}
+        {{{ steady-rolls-icon "fa-bullseye" }}}<span>{{ localize "DND5E.TargetPl" }}</span><span class="steady-rolls-context">{{ count }}</span>
         {{/if}}
         {{#with template}}
-        <button type="button" class="steady-rolls-quiet steady-rolls-tool" {{ dnd5e-dataset dataset }}
+        <button type="button" class="steady-rolls-tool" {{ dnd5e-dataset dataset }}
                 data-action="{{ action }}" data-index="{{ index }}" aria-label="{{ localize label.value }}" data-tooltip>
-            <i class="fa-solid fa-ruler-combined" inert></i>
+            {{{ steady-rolls-icon "fa-ruler-combined" }}}
         </button>
         {{/with}}
     </div>
     {{#each rows}}
+    {{!-- Its look keys on data-outcome, not on what it shows. --}}
     <div class="steady-rolls-target" data-key="{{ key }}" data-name="{{ name }}" data-access="{{ access }}"
          {{#if outcome}}data-outcome="{{ outcome }}"{{/if}}>
         <span class="steady-rolls-who"><img class="steady-rolls-avatar" src="{{ img }}" alt=""></span>
         <span class="steady-rolls-name" data-tooltip="{{ name }}">
             <span>{{ name }}</span><span class="steady-rolls-defences"></span>
         </span>
-        {{!-- Its mark, shown when the list is folded to pills. --}}
         {{#with glance}}{{> glance }}{{/with}}
         <span class="steady-rolls-outcome">
             {{#if html}}
             <div class="card-summary" data-message-id="{{ id }}" data-target-uuid="{{ key }}">{{{ html }}}</div>
             {{else if private}}
             <span class="steady-rolls-private" role="img" aria-label="{{ localize "STEADY_ROLLS.Save.Private" }}" data-tooltip>?</span>
-            {{else if pending}}
+            {{else if (eq outcome "pending")}}
+            {{!-- Primary for whom it is the next step (access.mjs savesAreMine); waiting for who can't roll it. --}}
             {{#if owner}}
             {{#with ../saveButtons.[0]}}
-            <button type="button" class="steady-rolls-quiet steady-rolls-save" data-steady-rolls-save="{{ ../key }}"
+            <button type="button" class="steady-rolls-call steady-rolls-save" data-steady-rolls-save="{{ ../key }}" {{#if ../mine}}data-steady-rolls-primary{{/if}}
                     data-tooltip aria-label="{{ ../../saveLabel }}: {{ ../name }}" {{> saveAction }}>
-                <i class="fa-regular fa-dice-d20" inert></i><span>{{ localize "DND5E.Roll" }}</span>
+                {{{ steady-rolls-icon "die" }}}<span>{{ localize "DND5E.Roll" }}</span>
             </button>
             {{/with}}
             {{else}}
-            <span aria-label="{{ localize "STEADY_ROLLS.Save.Pending" }}" role="img" data-tooltip>
-                <i class="fa-solid fa-hourglass-half" inert></i>
+            <span class="steady-rolls-call" data-steady-rolls-state="waiting" aria-label="{{ localize "STEADY_ROLLS.Save.Pending" }}" role="img" data-tooltip>
+                {{{ steady-rolls-icon "pending" }}}
             </span>
             {{/if}}
             {{else if acNow}}
-            {{!-- Its AC changed since the attack: the shield is the button that updates it, a refresh mark on its corner. --}}
+            {{!-- Its AC changed since the attack: the shield is the button that updates it. --}}
             <button type="button" class="steady-rolls-ac steady-rolls-ac-refresh"
                     aria-label="{{#if shield}}{{ shield.label }}: {{/if}}{{ acNow.label }}" data-tooltip>
-                <i class="fa-solid fa-shield" inert></i>{{#if ac}}<span>{{ ac }}</span>{{/if}}
-                <i class="fa-solid fa-arrows-rotate steady-rolls-ac-mark" inert></i>
+                {{{ steady-rolls-icon "fa-shield" }}}{{#if ac}}<span>{{ ac }}</span>{{/if}}
+                {{{ steady-rolls-icon "fa-arrows-rotate" "steady-rolls-ac-mark" }}}
             </button>
             {{else if shield}}
             <span class="steady-rolls-ac" aria-label="{{ shield.label }}" role="img" data-tooltip>
-                <i class="fa-solid fa-shield" inert></i>{{#if ac}}<span>{{ ac }}</span>{{/if}}
+                {{{ steady-rolls-icon "fa-shield" }}}{{#if ac}}<span>{{ ac }}</span>{{/if}}
             </span>
             {{/if}}
         </span>
@@ -87,7 +82,7 @@
                 {{#if ../canEdit}}
                 <button type="button" class="steady-rolls-quiet steady-rolls-remove"
                         aria-label="{{ localize "STEADY_ROLLS.Targets.Remove" name=name }}" data-tooltip>
-                    <i class="fa-solid fa-trash" inert></i>
+                    {{{ steady-rolls-icon "fa-trash" }}}
                 </button>
                 {{/if}}
             </span>
@@ -101,22 +96,18 @@
     <p class="steady-rolls-empty">{{ localize "DND5E.Tokens.NoTargets" }}</p>
     {{/unless}}
 </div>
-{{!--
-    On a save card, the Save button: "Roll for …", whom this user's tokens it rolls for, listed or
-    joining with their save (saves.mjs; hidden without anyone). Then Add, which only adds: whom, or
-    why no one (list.mjs showNewcomers; folded too).
---}}
+{{!-- On a save card, the Save button (saves.mjs), then Add, which only adds (list.mjs showNewcomers). --}}
 {{#each saveButtons}}
 <div class="card-buttons steady-rolls-save-roll">
     <button type="button" data-tooltip aria-label="{{ ../saveLabel }}" {{> saveAction }}>
-        <i class="fa-regular fa-dice-d20" inert></i>
+        {{{ steady-rolls-icon "die" }}}
         <span class="steady-rolls-for"></span>
     </button>
 </div>
 {{/each}}
 <div class="card-buttons steady-rolls-adds" hidden>
     <button type="button" data-tooltip aria-label="{{ localize "STEADY_ROLLS.Targets.Add" }}">
-        <i class="fa-solid fa-user-plus" inert></i><span class="steady-rolls-for"></span>
+        {{{ steady-rolls-icon "fa-user-plus" }}}<span class="steady-rolls-for"></span>
     </button>
 </div>
 <div class="card-buttons steady-rolls-apply" hidden></div>

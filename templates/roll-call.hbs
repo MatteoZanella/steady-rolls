@@ -1,14 +1,7 @@
-{{!--
-    A roll still to make, drawn as the roll box it will become (pending-roll.hbs, prompt-card.hbs): a
-    d20 test's caption (its icon, name and DC), or a damage's tag and types; where its total will land,
-    the call: its die and "Roll", the whole box its button, a primary action (a strong outline). For
-    who can't make it, waiting: dashed, an hourglass in the total's place, whose roll it is in its tooltip.
-    A later step (`later`: a damage before its attack) has the line of any box, not the primary's.
-    `text`: a damage's name after its tag, as a caption's.
-    Context: { kind ("attack", "check", "save": a d20 box), caption, tag, types, die, label, action, index, dataset, waiting, later }.
---}}
+{{!-- A roll still to make, as the box it will become; for who can't make it, waiting. `later`: not the primary.
+    Context: { kind ("attack", "check", "save": a d20 box), caption, tag, types, text, die, label, action, index, dataset, waiting, later }. --}}
 <section class="icon-row steady-rolls-roll steady-rolls-todo" {{#if kind}}data-steady-rolls-d20="{{ kind }}"{{/if}}
-         {{#if waiting}}data-steady-rolls-state="waiting"{{/if}} {{#if later}}data-steady-rolls-later{{/if}}>
+         {{#if waiting}}data-steady-rolls-state="waiting"{{else unless later}}data-steady-rolls-primary{{/if}}>
     {{#if caption}}{{> "modules/steady-rolls/templates/caption.hbs" caption }}{{/if}}
     {{#if tag}}{{> "modules/steady-rolls/templates/tag.hbs" tag }}{{/if}}
     {{#if text}}<span class="steady-rolls-tag-text">{{ text }}</span>{{/if}}
@@ -16,12 +9,12 @@
         {{#if types.length}}{{> "modules/steady-rolls/templates/types.hbs" shown=types more=0 }}{{/if}}
         {{#if waiting}}
         <span class="steady-rolls-call" role="img" aria-label="{{ waiting }}" data-tooltip>
-            <i class="fa-solid fa-hourglass-half" inert></i>
+            {{{ steady-rolls-icon "pending" }}}
         </span>
         {{else}}
         <button type="button" class="steady-rolls-call" {{#if dataset}}{{ dnd5e-dataset dataset }}{{/if}}
                 data-action="{{ action }}" data-index="{{ index }}" aria-label="{{ label }}">
-            <i class="fa-regular {{ die }}" inert></i><span>{{ localize "DND5E.Roll" }}</span>
+            {{{ steady-rolls-icon die }}}<span>{{ localize "DND5E.Roll" }}</span>
         </button>
         {{/if}}
     </span>

@@ -1,26 +1,19 @@
 /**
- * Rerolls: click a die in a breakdown to roll it again, and use the new result (Heroic
- * Inspiration, Indomitable, Empowered Spell). The roll is rebuilt with only that die rolled anew
- * (rebuild.mjs), so dnd5e applies its modes and modifiers again. The old value stays in the
- * breakdown, crossed out; clicking it goes back to it. Once the dice land, an info card is
- * posted as the user, with the roll's visibility and its own Undo: a message of the module's own
- * type (module.json `documentTypes`), rendered by dnd5e like its own cards.
- * Each reroll is kept in its roll's options: `rerolls`, { id, key, index, old, new }. A
- * reroll no longer there was undone.
+ * Rerolls: click a die in a breakdown to roll it again (Heroic Inspiration, Indomitable...), with
+ * undo, and an info card of the module's own message type. History is kept in the roll's options.
  */
-import { MODULE_ID, TEMPLATES, attempt, labelled } from "./common.mjs";
+import { MODULE_ID, TEMPLATES, attempt, element, labelled } from "./common.mjs";
 import { diceLanded } from "./dice.mjs";
 import { replaceRoll } from "./modes.mjs";
 import { redraw } from "./redraw.mjs";
 import { buildSame, canChange, dieOf, evaluateWith, locateResults, rebuildKind, resultAt } from "./rebuild.mjs";
 
-/** Message type of the info card. */
 export const REROLL_TYPE = `${MODULE_ID}.reroll`;
 
 /** Dice with an image of their own in Foundry's breakdowns; others show as a d6. */
 const DIE_IMAGES = new Set([4, 6, 8, 10, 12, 20]);
 
-/** A roll's rerolls, oldest first. */
+/** Oldest first. */
 function rerollsOf(roll) {
   return roll?.options?.[MODULE_ID]?.rerolls ?? [];
 }
@@ -34,11 +27,7 @@ function fromReroll(roll, id) {
   return history.slice(at).filter(e => (e.key === key) && (e.index === index));
 }
 
-/**
- * Whether this user can reroll a message's dice now, or undo its rerolls: who can change the
- * message (its author, the GM, and the owner of the actor who rolled, whose change the GM saves:
- * rebuild.mjs canChange), within the "Rerolls" setting.
- */
+/** Whether this user can reroll or undo now, per canChange and the "Rerolls" setting. */
 function canReroll(message) {
   const who = game.settings.get(MODULE_ID, "rerolls");
   if ( (who === "off") || !rebuildKind(message) || !canChange(message) ) return false;
@@ -50,19 +39,16 @@ function canReroll(message) {
 /* -------------------------------------------- */
 
 /**
- * dnd5e.renderChatMessage: in the breakdowns, the values replaced by rerolls crossed out before
- * the value that replaced them, and made buttons to go back to them; the dice this user can
- * reroll made buttons too. A die's value is wrapped (`.steady-rolls-face`), so the die can
- * turn under it.
+ * dnd5e.renderChatMessage: show replaced values crossed out (click to go back) and make
+ * rerollable dice buttons. Values are wrapped so the die can turn under them.
  */
-export function decorateRerolls(message, root, own = null) {
+export function decorateRerolls(message, root, summary = null) {
   const allowed = canReroll(message);
   if ( !allowed && !message.rolls.some(roll => rerollsOf(roll).length) ) return;
-  for ( const { item, roll, key, index, first } of locateResults(message, root, own) ) {
+  for ( const { item, roll, key, index, first } of locateResults(message, root, summary) ) {
     const history = rerollsOf(message.rolls[roll]).filter(e => (e.key === key) && (e.index === index));
     const replaced = history.map(entry => {
-      const li = document.createElement("li");
-      li.className = item.className;
+      const li = element("li", item.className);
       li.classList.remove("min", "max", "discarded", "steady-rolls-tumbling");
       li.classList.add("steady-rolls-rerolled");
       li.append(face(entry.old));
@@ -82,22 +68,20 @@ export function decorateRerolls(message, root, own = null) {
   }
 }
 
-/** A die's value, in its own element. */
 function face(...content) {
-  const span = document.createElement("span");
-  span.className = "steady-rolls-face";
+  const span = element("span", "steady-rolls-face");
   span.append(...content.map(c => (c instanceof Node) ? c : String(c)));
   return span;
 }
 
-/** While an undo is hovered or focused, the values it would remove turn back (`.steady-rolls-undoing`). */
+/** While an undo is hovered or focused, mark the values it would remove. */
 function previewUndo(button, removed) {
   const show = on => () => removed.forEach(li => li.classList.toggle("steady-rolls-undoing", on));
   for ( const type of ["pointerenter", "focus"] ) button.addEventListener(type, show(true));
   for ( const type of ["pointerleave", "blur"] ) button.addEventListener(type, show(false));
 }
 
-/** Make a breakdown die a button, which runs `action` once: from a click, Enter or Space. */
+/** Make a breakdown die a one-shot button (click, Enter or Space). */
 function asButton(item, className, label, action) {
   item.classList.add(className);
   Object.assign(labelled(item, label), { role: "button", tabIndex: 0 });
@@ -116,7 +100,7 @@ function asButton(item, className, label, action) {
 /*  Rerolling                                   */
 /* -------------------------------------------- */
 
-/** Roll one die of a message's roll again; its new result is used. Then post the info card. */
+/** Roll one die again, then post the info card once the dice land. */
 async function reroll(message, rollIndex, key, index) {
   let entry;
   const done = await replaceRoll(message, rollIndex, "reroll", async old => {
@@ -141,8 +125,7 @@ async function reroll(message, rollIndex, key, index) {
   const content = game.i18n.format("STEADY_ROLLS.Reroll.Card", {
     user: game.user.name, faces: system.faces, label: system.label, old: entry.old, new: entry.new
   });
-  // Said by the actor whose die it is, as its roll: not whoever this user has selected (getSpeaker
-  // would take a controlled token first).
+  // The roll's speaker, not getSpeaker(), which would take a controlled token first.
   await ChatMessage.implementation.create({
     type: REROLL_TYPE, system, content, whisper: message.whisper, blind: message.blind,
     speaker: { ...message.speaker }
@@ -150,8 +133,8 @@ async function reroll(message, rollIndex, key, index) {
 }
 
 /**
- * Undo a reroll: put back the value it replaced. Later rerolls of the same die are undone with
- * it, as they replaced values that came after. Only while the die shows its last reroll's value.
+ * Undo a reroll and the later rerolls of the same die. Refused unless the die still shows its
+ * last reroll's value (another client may have changed it).
  */
 async function undo(message, rollIndex, id) {
   let refused = false;
@@ -175,12 +158,11 @@ async function undo(message, rollIndex, id) {
 /*  Info card                                   */
 /* -------------------------------------------- */
 
-/** What a roll is, for the info card: its item, or its flavor. */
 function rollLabel(message) {
   return message.getAssociatedItem?.()?.name ?? message.flavor ?? "";
 }
 
-/** A die as Foundry draws it in breakdowns: its classes and value. */
+/** A die drawn with the classes Foundry's breakdowns use. */
 function dieChip(faces, value, crossed) {
   const classes = ["roll", "die", `d${DIE_IMAGES.has(faces) ? faces : 6}`];
   if ( crossed ) classes.push("steady-rolls-rerolled");
@@ -190,8 +172,7 @@ function dieChip(faces, value, crossed) {
 }
 
 /**
- * The info card's data model: which die of which roll was rerolled, its values before and after,
- * and the roll's label. A dnd5e chat message model, so dnd5e renders it and dispatches its Undo.
+ * The info card's data model, a dnd5e chat message model so dnd5e renders it and dispatches Undo.
  * Built on demand: dnd5e's classes exist only once dnd5e is loaded.
  */
 export function rerollCardModel() {
@@ -223,8 +204,7 @@ export function rerollCardModel() {
     }
 
     /**
-     * The die before and after; once undone (the roll no longer has the reroll), the new value
-     * is the one crossed out. Undo for those who can reroll the roll.
+     * Undone once the roll no longer has the reroll: then the new value is the one crossed out.
      * @inheritDoc
      */
     async _prepareContext(options) {
@@ -232,7 +212,6 @@ export function rerollCardModel() {
       const undone = !!message && !rerollsOf(roll).some(e => e.id === this.reroll);
       const note = game.i18n.format(`STEADY_ROLLS.Reroll.${undone ? "Undone" : "Done"}`, { faces: this.faces });
       const text = game.i18n.localize("STEADY_ROLLS.Reroll.Title");
-      // As the other captions: what it is, then of what ("Reroll · Dwarven Thrower"); the die in its tooltip.
       const context = this.label || null;
       return {
         undone,
@@ -245,7 +224,7 @@ export function rerollCardModel() {
       };
     }
 
-    /** dnd5e's name header, as its roll cards have (no portrait). */
+    /** No portrait, as dnd5e's roll cards. */
     _getEnrichmentOptions() {
       return { avatar: false };
     }
@@ -256,7 +235,6 @@ export function rerollCardModel() {
       element.classList.add("compact");
     }
 
-    /** Card action: undo the reroll. */
     static async #undo(event, button) {
       const { message } = this.target;
       if ( !message ) return;
@@ -267,31 +245,9 @@ export function rerollCardModel() {
   };
 }
 
-/**
- * The reroll cards by the message they reroll, made anew when the chat's messages come or go (its
- * size changes): a roll changed or deleted finds its cards without a scan of every message.
- */
-const rerollIndex = { size: -1, cards: new Map() };
-
-/** The ids of a message's reroll cards. */
-function rerollCardsOf(id) {
-  if ( rerollIndex.size !== game.messages.size ) {
-    rerollIndex.cards.clear();
-    for ( const card of game.messages ) {
-      if ( card.type !== REROLL_TYPE ) continue;
-      const of = card.system.message;
-      if ( !rerollIndex.cards.has(of) ) rerollIndex.cards.set(of, []);
-      rerollIndex.cards.get(of).push(card.id);
-    }
-    rerollIndex.size = game.messages.size;
-  }
-  return rerollIndex.cards.get(id) ?? [];
-}
-
-/** updateChatMessage (rolls) and deleteChatMessage: redraw the info cards of a roll's rerolls. */
+/** updateChatMessage and deleteChatMessage: redraw the info cards of a roll's rerolls. */
 export function refreshRerollCards(message) {
-  for ( const id of rerollCardsOf(message.id) ) {
-    const card = game.messages.get(id);
-    if ( card ) redraw(card, `its roll ${message.id} changed`);
+  for ( const card of game.messages ) {
+    if ( (card.type === REROLL_TYPE) && (card.system.message === message.id) ) redraw(card, `its roll ${message.id} changed`);
   }
 }

@@ -121,20 +121,23 @@ describe("maskRolling", () => {
 });
 
 describe("playDice", () => {
-  /** A roll this user just made, marked rolling, with one die. */
-  function rolled(type, flags = {}) {
-    const message = game.messages.add(new Message({
+  /** A roll this window just made, marked rolling (markRolling), with one die. */
+  function rolled(type, flags = {}, markRolling = dice.markRolling) {
+    const made = new Message({
       type, author: game.user.id, rolls: [{ dice: [`${type} die`] }],
-      flags: { [MODULE]: { rolling: game.time.serverTime, ...flags } },
+      flags: { [MODULE]: flags },
       activity: { damage: { parts: [["1d8"]] } }
-    }));
+    });
+    markRolling(made);
+    const message = game.messages.add(made);
     // From a card, as strikes.mjs rolls automatic damage only then.
     message.system.origin = { system: { rendersSummaries: true } };
     return message;
   }
 
+  let dice;
   async function always() {
-    const dice = await load();
+    dice = await load();
     await game.settings.set(MODULE, "autoDamage", "always");
     await game.settings.set(MODULE, "fastForward", { damage: true });
     game.dice3d.animateRoll = vi.fn(async () => {});
@@ -151,6 +154,16 @@ describe("playDice", () => {
     expect(game.dice3d.animateRoll).toHaveBeenCalledWith({ dice: ["attack die", "damage die"] }, attack);
     await diceLanded(damage);
     expect([attack, damage].map(m => m.getFlag(MODULE, "rolling"))).toEqual([undefined, undefined]);
+  });
+
+  it("throws only the rolls this window made, not those of the author's other windows", async () => {
+    const { playDice } = await always();
+    const elsewhere = rolled("save", {}, message => message.updateSource({ [`flags.${MODULE}`]: { rolling: game.time.serverTime, thrower: "another window" } }));
+    playDice(elsewhere);
+    expect(game.dice3d.animateRoll).not.toHaveBeenCalled();
+    const here = rolled("save");
+    playDice(here);
+    expect(game.dice3d.animateRoll).toHaveBeenCalledWith({ dice: ["save die"] }, here);
   });
 
   it("throws a waiting attack alone when its damage isn't rolled", async () => {
@@ -192,7 +205,7 @@ describe("playDice", () => {
 
   it("leaves rolls made by other users, and rolls not marked, to their own client", async () => {
     const { playDice } = await always();
-    const theirs = rolled("damage");
+    const theirs = rolled("damage", {}, message => message.updateSource({ [`flags.${MODULE}`]: { rolling: game.time.serverTime, thrower: "their window" } }));
     theirs.author = "someone else";
     playDice(theirs);
     playDice(game.messages.add(new Message({ type: "damage", author: game.user.id })));

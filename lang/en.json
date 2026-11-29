@@ -6,6 +6,7 @@
       "healing": "Healing again, on its own card"
     },
     "Changed": "Someone changed this roll at the same time. Try again.",
+    "Modifiers": "Modifiers in all",
     "CriticalFixed": "Critical can't be switched: another module changed this damage.",
     "Settings": {
       "AutoDamage": {
@@ -101,7 +102,6 @@
     "Apply": {
       "One": "Apply to {name}",
       "Many": "Apply to {count}",
-      "Waiting": "{count} still to save",
       "NoEffects": "Steady Rolls can't give effects with this dnd5e version: give them from dnd5e's own effects tray.",
       "Auto": "Auto",
       "Changed": "Given {given}, now {amount}",
@@ -109,6 +109,7 @@
       "Healing": "healing",
       "Done": "Applied to {count}",
       "UndoAll": "Undo all",
+      "Undo": "Undo",
       "Failed": "Couldn't apply to {name}"
     },
     "Target": {
@@ -140,8 +141,7 @@
     },
     "ResistNone": "No Legendary Resistance left",
     "Resist": {
-      "Uses": "Use Legendary Resistance ({value}/{max} left)",
-      "UndoHint": "Undo Legendary Resistance ({value}/{max} left)"
+      "Change": "Legendary Resistance: {from} → {to}"
     },
     "StopArea": {
       "Title": "Measured Template",
@@ -150,24 +150,24 @@
       "Keep": "Keep Placing"
     },
     "Multiplier": {
-      "Auto": "Auto: {multiplier}, as dnd5e works it out (a save's half, a miss's 0)",
+      "Auto": "Auto ({multiplier})",
       "None": "None ({multiplier})",
-      "Quarter": "A quarter ({multiplier})",
+      "Quarter": "Quarter ({multiplier})",
       "Half": "Half ({multiplier})",
       "Full": "Full ({multiplier})",
       "Double": "Double ({multiplier})",
-      "Healing": "As healing"
+      "Healing": "Heal"
     },
     "Amount": {
       "damage": "{amount} damage",
       "healing": "{amount} healing",
       "temp": "{amount} temporary hit points",
-      "LeaveOut": "Leave out {amount} (×0)",
-      "TakeBack": "Take back: {amount}",
+      "LeaveOut": "Leave out (×0)",
+      "TakeBack": "Take back",
       "Given": "{amount}, given",
       "Nothing": "Nothing to apply: {amount}",
-      "Auto": "Back to Auto: {amount}",
-      "Set": "{multiplier}, set by hand"
+      "Auto": "Back to Auto ({multiplier})",
+      "Set": "{multiplier}"
     },
     "Targets": {
       "Remove": "Remove {name} from the targets",

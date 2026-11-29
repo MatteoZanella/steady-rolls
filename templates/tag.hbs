@@ -1,3 +1,3 @@
-{{!-- A damage's or healing's tag, at the start of its row: its icon, named in full in its tooltip; its context, muted. Context: { icon, label, context }. --}}
-<span class="steady-rolls-tag" role="img" aria-label="{{ label }}" data-tooltip><i class="fa-solid {{ icon }}" inert></i></span>
+{{!-- A damage's or healing's tag, at the start of its row. Context: { icon, label, context }. --}}
+<span class="steady-rolls-tag" role="img" aria-label="{{ label }}" data-tooltip>{{{ steady-rolls-icon icon }}}</span>
 {{#if context}}<span class="steady-rolls-context">{{ context }}</span>{{/if}}

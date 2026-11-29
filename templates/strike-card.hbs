@@ -27,7 +27,7 @@
 {{> "modules/steady-rolls/templates/target-rows.hbs" }}
 {{/if}}
 
-{{!-- Buttons act for the usage card: dnd5e reads the card from the closest [data-message-id]. --}}
+{{!-- dnd5e reads the card from the closest [data-message-id], so buttons act for the usage card. --}}
 {{#if buttonGroups}}
 <div data-message-id="{{ strike.usageId }}" data-steady-rolls-host="{{ strike.hostId }}">
     {{> "dnd5e.card-buttons" }}

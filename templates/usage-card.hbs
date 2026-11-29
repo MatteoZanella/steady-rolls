@@ -5,7 +5,7 @@
 {{> "dnd5e.card-face" buttonGroups=false additionalButtons=false }}
 {{/if}}
 
-{{!-- Its rolls in their order, whenever they were rolled: the attack (or the box to roll it), the others, the damage (or its box). --}}
+{{!-- In play order, not roll order: the attack, the others, then the damage. --}}
 {{> "modules/steady-rolls/templates/pending-roll.hbs" roll=pendingAttack }}
 {{#each summaries}}
 <div class="card-summary" data-message-id="{{ id }}" data-target-uuid="{{ token.uuid }}">{{{ html }}}</div>
@@ -17,7 +17,7 @@
 {{> "modules/steady-rolls/templates/target-rows.hbs" }}
 {{/if}}
 
-{{!-- dnd5e's effects tray, only on a card without a target list: for the selected tokens. --}}
+{{!-- dnd5e's effects tray, only on a card without a target list. --}}
 {{#if effects.length}}
 <effect-application class="dnd5e2">
     {{#each effects}}

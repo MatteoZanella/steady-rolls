@@ -1,8 +1,6 @@
 /**
- * Settings: fast-forward per roll type and area template aids (one setting each, typed by
- * its schema, in a menu), automatic damage, rerolls.
- * Fast-forward is set in dnd5e's pre-roll hooks, which run before dnd5e reads its skip-dialog
- * keys (`dialog.configure ??=`); the skip-dialog key then shows the dialog instead.
+ * Settings: fast-forward per roll type, area template aids, automatic damage, rerolls.
+ * Fast-forward is set in dnd5e's pre-roll hooks, before dnd5e reads its skip-dialog keys (`dialog.configure ??=`).
  */
 import { MODULE_ID, TEMPLATES } from "./common.mjs";
 
@@ -12,7 +10,7 @@ const ROLL_TYPES = ["use", "attack", "damage", "healing", "checks", "saves"];
 /** The key that opens the dialog of a fast-forwarded roll. */
 const DIALOG_KEY = "skipDialogNormal";
 
-/** Fast-forward choices: whether each roll type skips its dialog, and the item use exception. */
+/** Fast-forward choices: each roll type, and the item use exception. */
 function fastForwardSchema() {
   const { BooleanField, SchemaField } = foundry.data.fields;
   return new SchemaField({
@@ -25,7 +23,7 @@ function fastForwardSchema() {
   });
 }
 
-/** Area template aids, each on its own; damage colors off by default. */
+/** Damage colors are off by default. */
 const TEMPLATE_AIDS = ["targets", "snap", "colors", "outline", "stop"];
 
 function templatesSchema() {
@@ -91,12 +89,11 @@ export function fastForward(choice) {
   return !!game.settings.get(MODULE_ID, "fastForward")[choice];
 }
 
-/** Whether an area template aid is on. */
 export function templateAid(aid) {
   return !!game.settings.get(MODULE_ID, "templates")[aid];
 }
 
-/** The keys bound to a dnd5e action, with left and right modifier keys named once ("Shift"). */
+/** The keys bound to a dnd5e action, left and right modifiers named once ("Shift"). */
 function keyLabel(action) {
   const { KeyboardManager } = foundry.helpers.interaction;
   const name = key => Object.entries(KeyboardManager.MODIFIER_CODES).find(([, codes]) => codes.includes(key))?.[0]
@@ -110,7 +107,6 @@ function wantsDialog(event) {
   return !!event && dnd5e.utils.areKeysPressed(event, DIALOG_KEY);
 }
 
-/** Fast-forward choice for a roll, from the hook names dnd5e gives it and its message type. */
 function rollType(hookNames = [], message) {
   if ( hookNames.includes("attack") ) return "attack";
   if ( hookNames.includes("damage") ) return (message?.data?.type === "healing") ? "healing" : "damage";
@@ -119,7 +115,6 @@ function rollType(hookNames = [], message) {
   return null;
 }
 
-/** dnd5e.preRollV2: every dnd5e roll. */
 export function onPreRoll(config, dialog, message) {
   const type = rollType(config.hookNames, message);
   if ( !type || !fastForward(type) ) return;
@@ -138,9 +133,8 @@ function hasChoice(activity) {
     || !!activity.consumption?.targets?.some(target => target.type === "spellSlots");
 }
 
-/** dnd5e.preUseActivity: the item use dialog. */
 export function onPreUseActivity(activity, usage, dialog) {
-  // Asked without its dialog by whoever called it (a macro, another module): as asked.
+  // Asked without its dialog by a macro or another module: leave it as asked.
   if ( !fastForward("use") || (dialog.configure === false) ) return;
   const choice = fastForward("useChoices") && hasChoice(activity);
   dialog.configure = choice || wantsDialog(usage.event);
@@ -163,7 +157,6 @@ class FastForwardConfig extends HandlebarsApplicationMixin(ApplicationV2) {
     footer: { template: "templates/generic/form-footer.hbs" }
   };
 
-  /** @override */
   async _prepareContext() {
     const values = game.settings.get(MODULE_ID, "fastForward");
     const { fields } = game.settings.settings.get(`${MODULE_ID}.fastForward`).type;
@@ -199,7 +192,7 @@ class FastForwardConfig extends HandlebarsApplicationMixin(ApplicationV2) {
     syncChoices();
   }
 
-  /** A disabled checkbox is not submitted: useChoices keeps its value while Item use is off. */
+  /** A disabled checkbox is not submitted: keep useChoices' value while Item use is off. */
   static async #onSubmit(event, form, formData) {
     const value = { ...game.settings.get(MODULE_ID, "fastForward"), ...formData.object };
     await game.settings.set(MODULE_ID, "fastForward", value);
@@ -221,7 +214,6 @@ class TemplatesConfig extends HandlebarsApplicationMixin(ApplicationV2) {
     footer: { template: "templates/generic/form-footer.hbs" }
   };
 
-  /** @override */
   async _prepareContext() {
     const values = game.settings.get(MODULE_ID, "templates");
     const { fields } = game.settings.settings.get(`${MODULE_ID}.templates`).type;

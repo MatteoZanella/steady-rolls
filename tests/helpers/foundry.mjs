@@ -433,6 +433,8 @@ function install() {
   Object.assign(globalThis, {
     Roll,
     Hooks: createHooks(),
+    // Templates aren't rendered here: helpers are only registered.
+    Handlebars: { registerHelper: vi.fn(), compile: () => () => "", SafeString: class { constructor(s) { this.s = s; } toString() { return this.s; } } },
     foundry: {
       utils,
       dice: { terms },

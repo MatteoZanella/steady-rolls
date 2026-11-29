@@ -1,8 +1,4 @@
-{{!--
-    dnd5e's prompt card (prompt-card.hbs): each check or save it asks for as the roll box it will
-    become (roll-call.hbs; other buttons as dnd5e's), and the concentration saves rolled from it
-    (concentration.mjs): each folded in, Break Concentration under a failed one, in place of its box.
---}}
+{{!-- dnd5e's prompt card: each check or save as its roll box (roll-call.hbs), folded concentration saves in its place. --}}
 <div class="chat-card request-card">
     {{#each summaries}}
     <div class="card-summary" data-message-id="{{ id }}" data-steady-rolls-tagged>
@@ -10,7 +6,7 @@
         {{#if canBreak}}
         <div class="card-buttons steady-rolls-break">
             <button type="button" data-action="breakConcentration">
-                <i class="fa-solid fa-ban" inert></i>
+                {{{ steady-rolls-icon "fa-ban" }}}
                 <span>{{ localize "DND5E.CONCENTRATION.Action.Break.Full" }}</span>
             </button>
         </div>

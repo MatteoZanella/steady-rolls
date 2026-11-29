@@ -1,9 +1,9 @@
-{{!-- A damage's or healing's types, by its total (or where it will be): an icon each in its colour, named in its tooltip; past those shown, "+n". Context: { shown, more }. --}}
+{{!-- A damage's types, an icon each, past those shown "+n". Context: { shown, more, hidden (names past those shown) }. --}}
 <span class="steady-rolls-types">
     {{#each shown}}
-    <span class="steady-rolls-type" style="{{ style }}" role="img" aria-label="{{ label }}" data-tooltip>
+    <span class="steady-rolls-type" style="{{ style }}" role="img" aria-label="{{ label }}" data-tooltip="{{ name }}">
         <dnd5e-icon src="{{ src }}" inert></dnd5e-icon>
     </span>
     {{/each}}
-    {{#if (gt more 0)}}<span class="steady-rolls-more">+{{ more }}</span>{{/if}}
+    {{#if (gt more 0)}}<span class="steady-rolls-more" role="img" aria-label="{{ hidden }}" data-tooltip="{{ hidden }}">+{{ more }}</span>{{/if}}
 </span>

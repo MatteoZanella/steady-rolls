@@ -146,6 +146,14 @@ describe("a card's targets", () => {
     expect([actor("owner"), actor("observer"), null].map(rollsSaveOf)).toEqual([true, false, false]);
   });
 
+  it("have their saves as the next step for their players, and for the GM only those no player owns", async () => {
+    const pc = { isOwner: true, hasPlayerOwner: true };
+    const monster = { isOwner: true, hasPlayerOwner: false };
+    const others = { isOwner: false, hasPlayerOwner: true };
+    expect([pc, monster, others, null].map((await load({ gm: true })).savesAreMine)).toEqual([false, true, false, false]);
+    expect([pc, { isOwner: false, hasPlayerOwner: false }, others, null].map((await load()).savesAreMine)).toEqual([true, false, false, false]);
+  });
+
   it("are targeted from a template as Foundry lets: a hidden token by the GM only", async () => {
     expect((await load()).targetsToken({ hidden: true })).toBe(false);
     expect((await load()).targetsToken({ hidden: false })).toBe(true);

@@ -1,14 +1,7 @@
 /**
- * Rolls rebuilt after the fact, with their dice kept: the base of the mode switches (modes.mjs)
- * and of rerolls (rerolls.mjs). The roll is rebuilt by dnd5e (configureModifiers,
- * configureDamage) and evaluated by Foundry. Each die of the new roll is fed the results of the
- * die it comes from, so dice already rolled keep their values and only missing dice are
- * rolled; results left unused are kept with the roll as spares and reused by the next rebuild.
- *
- * Dice are matched by identity, not by value: d20 rolls keep their structure, so a die is its
- * position; damage dice are tagged with their position in the formula before critical scaling,
- * and dnd5e's critical dice (altered counts, copies) carry the tag of their source. Rolls whose
- * dice cannot be tracked (pools, functions, random counts) are not rebuilt.
+ * Rebuild a roll after the fact (mode switch, reroll) keeping its dice: each new die is fed its
+ * source die's results, and unused results are kept as spares so switching can't fish for a better die.
+ * Dice are matched by identity (source tag + copy), not value; untrackable dice block a rebuild.
  */
 import { DAMAGE_TYPES, MODULE_ID, memoOf, ownIn } from "./common.mjs";
 import { diceSoNiceHides, isPlaying, isRolling, throwDice } from "./dice.mjs";
@@ -16,10 +9,9 @@ import { diceSoNiceHides, isPlaying, isRolling, throwDice } from "./dice.mjs";
 /** Term option holding a damage die's position in the formula before critical scaling. */
 const SOURCE = "steadyRollsSource";
 
-/** A queued result to roll anew instead of reusing (a reroll). */
+/** A queued result to roll anew instead of reusing. */
 const FRESH = Symbol("fresh");
 
-/** Messages whose rolls this client is changing. */
 const changing = new Set();
 
 /* -------------------------------------------- */
@@ -58,20 +50,17 @@ function firstCount(die) {
   return Number.isInteger(die.number) ? Math.abs(die.number) : die.results.length;
 }
 
-/** A die by identity, or undefined. */
 export function dieOf(roll, key) {
   return keyed(diceOf(roll) ?? []).find(k => k.key === key)?.die;
 }
 
-/** A die's result by identity and index, or undefined. */
 export function resultAt(roll, key, index) {
   return dieOf(roll, key)?.results[index];
 }
 
 /**
- * Whether a message's rolls can be rebuilt, and how: "d20" or "damage" (also healing). Not
- * once their result was applied (death saves, initiative, a resisted or concluded save), nor
- * for damage whose dice are not all tagged with their source.
+ * How a message's rolls can be rebuilt. Not once their result was applied (death save,
+ * initiative, a resisted or concluded save), nor damage with untagged dice.
  * @returns {"d20"|"damage"|null}
  */
 export function rebuildKind(message) {
@@ -89,7 +78,7 @@ export function rebuildKind(message) {
   }) ? "damage" : null;
 }
 
-/** Whether a damage roll is kept as rolled: changed by another module after it was built. */
+/** A damage roll another module changed after it was built: kept as rolled. */
 export function isFixed(message) {
   return message.rolls.some(roll => roll.options?.[MODULE_ID]?.fixed);
 }
@@ -99,8 +88,8 @@ export function isFixed(message) {
 /* -------------------------------------------- */
 
 /**
- * dnd5e.postBuildRollConfig: keep a damage roll's formula before critical scaling, from its parts.
- * Listeners after this one can still add parts: checked once the roll is built.
+ * dnd5e.postBuildRollConfig: keep a damage roll's formula before critical scaling. Later
+ * listeners can still add parts, so it is checked once the roll is built.
  */
 export function onPostBuildRoll(process, config) {
   if ( !process.hookNames?.includes("damage") || !config.parts?.length ) return;
@@ -109,23 +98,19 @@ export function onPostBuildRoll(process, config) {
 }
 
 /**
- * dnd5e.postDamageRollConfiguration: make each damage roll rebuildable.
- * - A roll built normal is its own formula before scaling: dnd5e only re-compiles it.
- * - A roll built critical keeps the formula from its parts, only if rebuilding from it gives this
- *   very roll. Otherwise another module added a part after the parts were read (onPostBuildRoll
- *   is registered last to avoid it): the roll is kept as rolled (`fixed`), not rebuilt without it.
- * Then each die is tagged with its source, from the rebuilt roll.
+ * dnd5e.postDamageRollConfiguration: tag each die with its source. If rebuilding doesn't give the
+ * same formula, another module added a part late: the roll is kept as rolled (`fixed`).
  */
 export function onPostDamageRollConfiguration(rolls) {
   for ( const roll of rolls ) {
-    const own = roll.options?.[MODULE_ID];
-    if ( !own?.base ) continue;
-    if ( !roll.isCritical ) own.base = roll.formula;
+    const summary = roll.options?.[MODULE_ID];
+    if ( !summary?.base ) continue;
+    if ( !roll.isCritical ) summary.base = roll.formula;
     const reference = buildDamage(roll, roll.isCritical);
     const dice = diceOf(roll);
     if ( !dice || (reference.formula !== roll.formula) ) {
-      delete own.base;
-      own.fixed = reference.formula !== roll.formula;
+      delete summary.base;
+      summary.fixed = reference.formula !== roll.formula;
       continue;
     }
     diceOf(reference).forEach((die, i) => dice[i].options[SOURCE] = die.options[SOURCE]);
@@ -148,7 +133,6 @@ export function buildDamage(old, isCritical) {
   return roll;
 }
 
-/** A d20 roll rebuilt by dnd5e in an advantage mode (its own by default). */
 export function buildD20(old, mode = old.options.advantageMode) {
   const { ADVANTAGE, DISADVANTAGE } = CONFIG.Dice.D20Roll.ADV_MODE;
   const roll = old.clone();
@@ -160,7 +144,6 @@ export function buildD20(old, mode = old.options.advantageMode) {
   return roll;
 }
 
-/** A roll rebuilt in its own mode. */
 export function buildSame(old) {
   return old.validD20Roll ? buildD20(old) : buildDamage(old, old.isCritical);
 }
@@ -170,10 +153,8 @@ export function buildSame(old) {
 /* -------------------------------------------- */
 
 /**
- * Evaluate new rolls, each die fed the results of the old die with the same identity (first
- * rolls, then rerolls and explosions), then its spares. Missing results are rolled through the
- * user's dice configuration (DiceTerm#_roll, Foundry's fulfillment point). Unused results are
- * kept as spares, and the indices of new results are recorded to mask only them.
+ * Evaluate new rolls, each die fed its old die's results, then its spares. Missing results go
+ * through DiceTerm#_roll, Foundry's fulfillment point, so the user's dice configuration applies.
  * @param {Roll[]} oldRolls
  * @param {Roll[]} rolls
  * @param {object} [options]
@@ -231,27 +212,18 @@ export async function evaluateWith(oldRolls, rolls, { replace = [] } = {}) {
 /*  Changing                                    */
 /* -------------------------------------------- */
 
-/**
- * Whether this user may change a message's rolls, if they can see its content: its author or the
- * GM, who save the change themselves; or the owner of the actor who rolled, whose change the
- * active GM saves (a save the GM rolled for a player's character).
- */
+/** Author and GM save a change themselves; the roller's owner has the active GM save it. */
 export function canModify(message) {
   if ( !message.isContentVisible ) return false;
   return message.canUserModify(game.user, "update") || (ownsRoller(message, game.user) && !!game.users.activeGM);
 }
 
-/**
- * Whether this user could change a message's rolls but for the GM: it owns the actor who rolled,
- * can't update the message (another's), and no GM is connected to save the change. Its controls
- * show, disabled, saying so: not as another's roll, which would hide that they exist.
- */
+/** Whether this user could change the rolls if a GM were connected to save it. */
 export function waitsForGM(message) {
   return !!message.isContentVisible && !message.canUserModify(game.user, "update") && ownsRoller(message, game.user)
     && !game.users.activeGM;
 }
 
-/** Whether a user owns the actor who made a message's rolls. */
 function ownsRoller(message, user) {
   return !!message.getAssociatedActor?.()?.testUserPermission(user, "OWNER");
 }
@@ -262,28 +234,21 @@ export const SAVE_ROLLS_QUERY = `${MODULE_ID}.saveRolls`;
 export async function onSaveRollsQuery({ message, data }, { user }) {
   const target = game.messages.get(message);
   if ( !target || !ownsRoller(target, user) ) return false;
-  const own = Object.keys(data).every(key => (key === "rolls") || key.startsWith(`flags.${MODULE_ID}.`));
-  if ( !own ) return false;
+  const summary = Object.keys(data).every(key => (key === "rolls") || key.startsWith(`flags.${MODULE_ID}.`));
+  if ( !summary ) return false;
   await target.update(data);
   return true;
 }
 
-/**
- * Whether this user can change a message's rolls now: not while its dice roll, unless this client
- * throws them (it reveals the rolls once the last throw lands).
- */
+/** Not while dice roll, unless this client throws them. */
 export function canChange(message) {
   return canModify(message) && (!isRolling(message) || isPlaying(message));
 }
 
 /**
- * Change a message's rolls, one change at a time: `build` makes the new rolls from the current
- * ones, and they are saved only if the rolls are still those (another client may have changed
- * them meanwhile). A change asked while another runs is dropped.
- * Hooks, for other modules (dnd5e's roll hooks don't fire for a change):
- * - `steady-rolls.preChangeRolls(message, rolls, cause)`: the new rolls, evaluated, before they
- *   are saved; return false to cancel.
- * - `steady-rolls.changeRolls(message, previous, cause)`: after; `previous` are the rolls replaced.
+ * Change a message's rolls, one change at a time; dropped if another client changed them meanwhile.
+ * Fires `steady-rolls.preChangeRolls(message, rolls, cause)` (false cancels) and
+ * `steady-rolls.changeRolls(message, previous, cause)`, as dnd5e's roll hooks don't fire.
  * @param {ChatMessage5e} message
  * @param {"advantage"|"critical"|"reroll"|"undo"} cause
  * @param {(rolls: Roll[]) => Promise<{ rolls: Roll[], dice: Die[], mask?: boolean }|null>} build
@@ -314,8 +279,7 @@ export async function changeRolls(message, cause, build) {
 }
 
 /**
- * Save the new rolls. With new dice (or `mask`), the message is marked rolling, masking it until
- * the dice land; rolls left unchanged lose their record of new dice.
+ * Save the new rolls; with new dice (or `mask`) the message is masked until the dice land.
  * @returns {Promise<{ message: ChatMessage5e, dice: Die[], masked: boolean }>}
  */
 async function save(message, rolls, dice, { mask = false, ...changes } = {}) {
@@ -323,7 +287,7 @@ async function save(message, rolls, dice, { mask = false, ...changes } = {}) {
     if ( !message.rolls.includes(roll) ) continue;
     delete roll.options[MODULE_ID]?.fresh;
   }
-  const masked = (mask || (dice.length > 0)) && !!game.dice3d && diceSoNiceHides();
+  const masked = (mask || (dice.length > 0)) && diceSoNiceHides();
   if ( masked ) changes[`flags.${MODULE_ID}.rolling`] = game.time.serverTime;
   const data = { ...changes, rolls: rolls.map(roll => roll.toJSON()) };
   if ( message.canUserModify(game.user, "update") ) await message.update(data);
@@ -344,14 +308,13 @@ export function throwAll(thrown) {
 /* -------------------------------------------- */
 
 /** A message's breakdowns inside `root`, without those of rolls folded into it. */
-export function breakdownsOf(root, own) {
-  return ownIn(root, ".roll-breakdown", own);
+export function breakdownsOf(root, summary) {
+  return ownIn(root, ".roll-breakdown", summary);
 }
 
 /**
- * Where each result of a message's rolls lands in a breakdown, as dnd5e builds it (grouping damage by
- * type): results coded, read back by locateResults. The same for every render of the same rolls, so
- * kept in the message's memory until its rolls change (Foundry makes them anew on any change).
+ * Copies of the rolls with each result replaced by a code, laid out as dnd5e's breakdown. Cached
+ * until the rolls change (Foundry makes new roll objects on any change).
  * @returns {{ where: object[], parts: object[][][] }}
  */
 function layoutOf(message) {
@@ -377,19 +340,18 @@ function layoutOf(message) {
 }
 
 /**
- * Where each result of a message is shown in its breakdowns. dnd5e builds the breakdown data
- * from the rolls (grouping damage by type); it is built again here from copies whose results
- * carry codes, so each code lands on the item dnd5e shows for that result.
+ * Find the breakdown item for each result. dnd5e regroups damage by type, so results are traced
+ * by building the breakdown from coded copies (layoutOf).
  * @returns {{ item: HTMLElement, part: HTMLElement, roll: number, key: string, index: number, first: boolean }[]}
  */
-export function locateResults(message, root, own) {
+export function locateResults(message, root, summary) {
   const { where, parts } = layoutOf(message);
-  const breakdowns = breakdownsOf(root, own);
+  const breakdowns = breakdownsOf(root, summary);
   const found = [];
   parts.forEach((rolls, i) => {
     const sections = breakdowns[i]?.querySelectorAll(".tooltip-part:not(.constant-term)") ?? [];
     rolls.forEach((results, k) => {
-      // Without the replaced values a reroll puts back in the breakdown (rerolls.mjs).
+      // Skip the replaced values rerolls.mjs puts back in the breakdown.
       const items = sections[k]?.querySelectorAll(".dice-rolls > li.roll:not(.steady-rolls-rerolled)") ?? [];
       results.forEach((result, j) => {
         const at = where[-Number(result.result) - 2];

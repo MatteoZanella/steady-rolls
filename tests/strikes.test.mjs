@@ -107,7 +107,7 @@ describe("refreshCards", () => {
     ui.chat.updateMessage.mockClear();
     refreshCards(second, { rolls: [] }); // Foundry redraws the attack itself; no other card shows it.
     expect(ui.chat.updateMessage.mock.calls).toEqual([]);
-    refreshCards(damage); // A roll made or deleted: every strike card (their buttons).
+    refreshCards(damage, null); // A roll made or deleted: every strike card (their buttons).
     expect(ui.chat.updateMessage.mock.calls.map(([m]) => m.id)).toEqual([second.id, third.id]);
   });
 });

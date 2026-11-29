@@ -1,19 +1,10 @@
 /**
- * Saves on a save activity's card: the save and its DC as a caption after the card's rolls, then
- * the card's target list (list.mjs), which here is the save list:
- * - a row per target and per save rolled, by name: the save, a total "?" for one this user can't
- *   see, or, for a target still to roll, a Roll button for its owner;
- * - the card's Save button, "Roll for …", rolls for the user's tokens (targeted, else selected,
- *   else its character's: list.mjs pick) that it rolls for (access.mjs rollsFor), still to save:
- *   listed, or not yet (they join with their save); hidden without one;
- * - its Add button only adds, without a roll: anyone else's (list.mjs pick).
- * Every roll goes through dnd5e's own Save button handler, which reads the card's
- * `evaluatedTargets`.
- * A token that saves without being targeted joins the card's targets (written by the active GM,
- * or the card's author without one).
+ * Saves on a save activity's card: a caption with the save and DC, then the target list as a save list.
+ * Every roll goes through dnd5e's Save button handler, which reads the card's `evaluatedTargets`.
  */
-import { rollsSaveOf, saveSight } from "./access.mjs";
-import { attempt, dropGroup, fewNames, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
+import { rollsSaveOf, saveSight, savesAreMine } from "./access.mjs";
+import { MULTIPLIERS } from "./amounts.mjs";
+import { attempt, dropGroup, fewNames, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
 import { addTargets, pick, removedFrom, targetList } from "./list.mjs";
 import { abbreviation } from "./modes.mjs";
@@ -24,28 +15,24 @@ function candidates(card) {
 }
 
 /**
- * A card's save list, by name: its targets, and anyone else who saved. Each row is a save rolled
- * (its summary), a save this user can't see (`private`: its total shown as "?", as dnd5e shows a
- * private roll's), or a target still to roll (`pending`, and whether this user can roll for it).
- * Every row has its key, name and token image; `target` if it is a target. A save rolled also has
- * what a pill shows of it (list.mjs): `rolling`; once landed, its `total` if this user sees it, and
- * its `result` ("success", "failure") if dnd5e lets this user know it.
+ * A card's save list: its targets, and anyone else who saved. Each row is a save rolled, a `private`
+ * one (total "?", as dnd5e shows a private roll), or a target still to roll (`pending`).
  */
 export function saveRows(card, summaries) {
   const shown = new Map(summaries.map(s => [s.id, s]));
   const targets = new Set(card.system.targets.map(targetKey));
   const removed = removedFrom(card);
-  // A save by a target removed by hand isn't listed (it stays in the chat).
+  // A save by a target removed by hand stays in the chat, not in the list.
   const saves = card.getAssociatedRolls("save").filter(save => targets.has(rollerOf(save)) || !removed.has(rollerOf(save)));
   const rolled = new Map(saves.map(save => {
     const token = save.getAssociatedToken();
     const key = rollerOf(save);
     const rolling = isRolling(save);
-    // What this user knows of it (access.mjs): its total, its success or failure, Legendary Resistance.
     const { total, result, resisted } = saveSight(save, { rolling });
     const row = {
       key, name: token?.name ?? save.alias, img: token?.texture?.src ?? save.getAssociatedActor?.()?.img,
-      target: targets.has(key), rolling, total: total ? save.rolls[0].total : null, result, resisted
+      target: targets.has(key), total: total ? save.rolls[0].total : null,
+      outcome: rolling ? "rolling" : (resisted ? "resisted" : result)
     };
     return [row.key, shown.has(save.id) ? { ...shown.get(save.id), ...row } : { ...row, private: true }];
   }));
@@ -56,7 +43,7 @@ export function saveRows(card, summaries) {
     const { actor, token } = TargetsField.resolve(descriptor);
     return [{
       key, name: token?.name ?? descriptor.name, img: descriptor.img, target: true,
-      pending: true, owner: rollsSaveOf(actor ?? token?.actor)
+      outcome: "pending", owner: rollsSaveOf(actor ?? token?.actor), mine: savesAreMine(actor ?? token?.actor)
     }];
   });
   return [...rolled.values(), ...pending].sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
@@ -69,9 +56,8 @@ function subjectOf(key) {
 }
 
 /**
- * The tokens a row's Roll rolls for, by card id and token key, from its click until its roll is
- * made: by id, not on the card's data model, which an update in between (another adding a target,
- * a save joining) replaces, and which dnd5e's handler reads (evaluatedTargets).
+ * The tokens a row's Roll is for, by card id, from click to roll. Not on the data model: an update
+ * in between replaces it before dnd5e's handler reads evaluatedTargets.
  */
 const pinned = new Map();
 
@@ -86,20 +72,15 @@ async function rollFor(card, keys, roll) {
 /** Saves' outcomes already keyed by actor as well (withSaveList#outcomes). */
 const keyed = new WeakSet();
 
-/**
- * Usage card of a save activity: the save list and the Save button's own subjects. Only where
- * dnd5e folds saves into their card: otherwise its card is dnd5e's.
- */
+/** Usage card of a save activity: the save list and the Save button's subjects, where dnd5e folds saves into cards. */
 export function withSaveList(Base) {
   const Subclass = class extends Base {
-    /** Whether this card shows the save list. */
     get #listed() {
       return summariesOn() && isSaveCard(this.parent);
     }
 
     /**
-     * dnd5e's outcomes, by token, and here also by actor for a save rolled without one (an actor
-     * off the scene), as its row is keyed: so its effects and its damage follow its save too.
+     * dnd5e's outcomes by token, plus by actor for a save rolled without one (an actor off the scene), as its row is keyed.
      * @inheritDoc
      */
     get outcomes() {
@@ -124,9 +105,7 @@ export function withSaveList(Base) {
     }
 
     /**
-     * The save as a caption (which, and its DC if this user may know), the save list (saves
-     * rolled, targets still to roll) and the Save button with whom it rolls for. The button and
-     * the save leave dnd5e's rows.
+     * The save as a caption, the save list and the Save button; the button and saves leave dnd5e's rows.
      * @inheritDoc
      */
     async _prepareContext(options) {
@@ -139,14 +118,14 @@ export function withSaveList(Base) {
       const dc = this.parent.shouldDisplayChallenge ? activity.save?.dc?.value : null;
       context.targetList = {
         ...targetList(this.parent, saveRows(this.parent, context.summaries?.filter(isSave) ?? [])),
-        // The list's caption is the save, as a save's own caption: which, short, and its DC if this user may know.
         caption: {
           icon: "fa-shield-heart",
-          // One ability by its full name ("Constitution save"); several, short ("Str / Dex save").
+          // One ability by full name ("Constitution save"); several, short ("Str / Dex save").
           label: game.i18n.format("STEADY_ROLLS.Title.save", { ability: (keys.length === 1) ? (abilities[0] ?? "") : keys.map(abbreviation).filter(Boolean).join(" / ") }),
           tooltip: game.i18n.format("DND5E.SavePromptTitle", { ability: abilities.join(" / ") }),
-          // Its DC, and what a success still takes (dnd5e's damage on save), in place of the damage's "On Save" line (CSS).
-          context: [dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null, onSaveLabel(activity)].filter(Boolean).join(" · ") || null
+          // Replaces the damage's "On Save" line, which CSS hides.
+          context: dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null,
+          onSave: onSaveOf(activity)
         },
         saveButtons: context.buttonGroups?.rollSave?.entries ?? [],
         saveLabel: saveLabel(activity)
@@ -179,7 +158,7 @@ export function withSaveList(Base) {
     _getButtonGroupContextOptions() {
       const options = super._getButtonGroupContextOptions();
       if ( !this.#listed ) return options;
-      // The group's button, as Foundry's context menu holds it (its target; none: dnd5e's own options).
+      // The button Foundry's context menu was opened on; none: dnd5e's own options.
       const key = ui.context?.target?.dataset?.steadyRollsSave;
       return options.map(option => ({ ...option, onClick: (event, group) => {
         if ( key ) return rollFor(this.parent, [key], () => option.onClick(event, group));
@@ -187,10 +166,10 @@ export function withSaveList(Base) {
       } }));
     }
 
-    /** Whether the Save button has anyone to roll for; if not, say so. */
+    /** Whether the Save button has anyone to roll for; warns if not. */
     #canRoll() {
       if ( candidates(this.parent).length ) return true;
-      // dnd5e would roll for the character, even without a token on the scene.
+      // Otherwise dnd5e would roll for the character, even without a token on the scene.
       ui.notifications.warn("DND5E.ActionWarningNoToken", { localize: true });
       return false;
     }
@@ -199,15 +178,14 @@ export function withSaveList(Base) {
 }
 
 /**
- * A row's Roll, clicked: at once the die the save shows while its dice roll, in its place (the
- * row's middle), so nothing moves when the save arrives; back to Roll if none does (a dialog
- * cancelled). The card is drawn again with the save.
+ * Swap a clicked Roll for the rolling die at once, so nothing moves when the save arrives;
+ * back to Roll if none does (dialog cancelled).
  */
 function rollingFrom(button, rolled) {
   if ( !button.isConnected ) return rolled;
   const label = Array.from(button.childNodes);
   button.setAttribute("aria-busy", "true");
-  button.replaceChildren(Object.assign(document.createElement("i"), { className: "fa-regular fa-dice-d20", inert: true }));
+  button.replaceChildren(glyph("rolling"));
   return Promise.resolve(rolled).finally(() => {
     if ( !button.isConnected ) return;
     button.removeAttribute("aria-busy");
@@ -215,20 +193,25 @@ function rollingFrom(button, rolled) {
   });
 }
 
-/** What a success still takes, as dnd5e names it ("Half Damage"), for a save with damage; null otherwise. */
-function onSaveLabel(activity) {
+/** What a success still takes, as dnd5e names it ("Half Damage"); null without damage. */
+/** What a success takes, as the multiplier group's icon for it, named on hover ("On Save: Half Damage"). */
+const ON_SAVE = { none: "0", half: "0.5", full: "1" };
+function onSaveOf(activity) {
   const onSave = activity?.damage?.parts?.length ? activity.damage.onSave : null;
-  return onSave ? game.i18n.localize(`DND5E.SAVE.FIELDS.damage.onSave.${onSave.capitalize()}`) : null;
+  const icon = MULTIPLIERS[ON_SAVE[onSave]]?.icon;
+  if ( !icon ) return null;
+  const what = game.i18n.localize(`DND5E.SAVE.FIELDS.damage.onSave.${onSave.capitalize()}`);
+  return { icon, label: `${game.i18n.localize("DND5E.SAVE.OnSave")}: ${what}` };
 }
 
-/** The Save button's label, for screen readers and its tooltip: the ability, if only one. */
+/** The Save button's label for screen readers and tooltip: the ability, if only one. */
 function saveLabel(activity) {
   const abilities = activity?.save?.ability ?? new Set();
   const ability = (abilities.size === 1) ? CONFIG.DND5E.abilities[abilities.first()]?.label : null;
   return ability ? game.i18n.format("STEADY_ROLLS.Save.RollAbility", { ability }) : game.i18n.localize("STEADY_ROLLS.Save.Roll");
 }
 
-/** The Save button says whom it rolls for ("Roll for Krusk, Goblin"); with no one, it isn't there. */
+/** Show whom the Save button rolls for ("Roll for Krusk, Goblin"); hide it with no one. */
 function showSubjects(button, card) {
   const names = candidates(card).map(subject => subject.name);
   button.querySelector(".steady-rolls-for").textContent = names.length ? game.i18n.format("STEADY_ROLLS.Save.RollFor", { names: fewNames(names) }) : "";
@@ -237,7 +220,7 @@ function showSubjects(button, card) {
   button.closest(".steady-rolls-save-roll").hidden = !names.length;
 }
 
-/** controlToken: the Save buttons' subjects follow the selection. */
+/** controlToken: the Save buttons follow the selection. */
 export function refreshSaveSubjects() {
   for ( const button of document.querySelectorAll(".steady-rolls-save-roll button") ) {
     const card = game.messages.get(button.closest("[data-message-id]")?.dataset.messageId);
@@ -255,20 +238,14 @@ function writesFor(card) {
   return gm ? gm.isSelf : !!card.author?.isSelf;
 }
 
-/**
- * createChatMessage and deleteChatMessage, for saves on a save card: see the module's doc. Saves
- * made together join one after another, none lost.
- */
+/** createChatMessage and deleteChatMessage: savers join the card's targets, one at a time so none is lost. */
 export function onSaveCardRoll(message, { made = false } = {}) {
   const card = message.system?.origin;
   if ( (message.type !== "save") || !isSaveCard(card) ) return;
   return attempt("join the save list", () => inTurn(card.id, () => join(card, made ? message : null)));
 }
 
-/**
- * A card's savers become its targets, but those removed by hand; one that saves again (`saved`,
- * a save just made) is back.
- */
+/** A card's savers become its targets, except those removed by hand, unless they save again (`saved`). */
 async function join(card, saved) {
   if ( !game.messages.has(card.id) || !writesFor(card) ) return;
   const again = saved?.getAssociatedToken();
