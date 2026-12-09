@@ -11,10 +11,12 @@ const placing = new Map();
 
 /** The disposition an activity affects, relative to its user's; null for any. */
 function affected(activity) {
-  const { FRIENDLY, HOSTILE } = CONST.TOKEN_DISPOSITIONS;
+  const { FRIENDLY, HOSTILE, NEUTRAL } = CONST.TOKEN_DISPOSITIONS;
   const type = activity.target?.affects?.type;
   if ( !["ally", "enemy"].includes(type) ) return null;
   const token = activity.getUsageToken?.() ?? activity.actor?.prototypeToken;
+  // A neutral caster's allies are the neutral; it has no side to have enemies of, so those are anyone.
+  if ( token?.disposition === NEUTRAL ) return (type === "ally") ? NEUTRAL : null;
   const ally = (type === "ally") !== (token?.disposition === HOSTILE);
   return ally ? FRIENDLY : HOSTILE;
 }
@@ -253,12 +255,15 @@ export function onPreUpdateRegion(region, changes) {
 
 function onRightPress() {
   const { x, y } = canvas.stage.pivot;
+  // Gone on the right button's release, or if it never comes (the window loses focus, the pointer is cancelled).
+  const done = new AbortController();
   const release = event => {
     if ( event.button !== 2 ) return;
-    window.removeEventListener("pointerup", release, true);
+    done.abort();
     if ( (canvas.stage.pivot.x === x) && (canvas.stage.pivot.y === y) ) askToStop();
   };
-  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointerup", release, { capture: true, signal: done.signal });
+  for ( const type of ["pointercancel", "blur"] ) window.addEventListener(type, () => done.abort(), { signal: done.signal });
   return false;
 }
 
@@ -294,8 +299,16 @@ export function onDestroyRegion(region) {
   if ( canvas.regions._placementContext || !region.document.shapes.length ) placement.cancelled = true;
   if ( placement.previews.size ) return;
   if ( placement.cancelled && placement.targets ) canvas.tokens.setTargets(placement.targets);
+  if ( placement.cancelled ) placing.delete(placement.activity.uuid);
   placement = null;
   showArrows([]);
+}
+
+/** canvasTearDown: a placement doesn't survive a change of scene; the canvas destroys the arrows with their tokens. */
+export function onCanvasTearDown() {
+  placement = null;
+  asking = null;
+  arrows.clear();
 }
 
 /* -------------------------------------------- */

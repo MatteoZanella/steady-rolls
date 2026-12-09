@@ -3,7 +3,7 @@
  * source die's results, and unused results are kept as spares so switching can't fish for a better die.
  * Dice are matched by identity (source tag + copy), not value; untrackable dice block a rebuild.
  */
-import { DAMAGE_TYPES, MODULE_ID, memoOf, ownIn } from "./common.mjs";
+import { DAMAGE_TYPES, MODULE_ID, inTurn, memoOf, ownIn } from "./common.mjs";
 import { diceSoNiceHides, isPlaying, isRolling, throwDice } from "./dice.mjs";
 
 /** Term option holding a damage die's position in the formula before critical scaling. */
@@ -231,12 +231,16 @@ function ownsRoller(message, user) {
 export const SAVE_ROLLS_QUERY = `${MODULE_ID}.saveRolls`;
 
 /** CONFIG.queries: the GM saves a change of rolls made by the owner of the actor who rolled. */
+/** What a roll's owner may have the GM save on another's message: its rolls, the flavor advantage writes, the rolling mark. */
+const QUERY_KEYS = new Set(["rolls", "flavor", `flags.${MODULE_ID}.rolling`]);
+
 export async function onSaveRollsQuery({ message, data }, { user }) {
   const target = game.messages.get(message);
-  if ( !target || !ownsRoller(target, user) ) return false;
-  const summary = Object.keys(data).every(key => (key === "rolls") || key.startsWith(`flags.${MODULE_ID}.`));
-  if ( !summary ) return false;
-  await target.update(data);
+  if ( !target || !ownsRoller(target, user) || (typeof data !== "object") || !data ) return false;
+  if ( !Object.keys(data).every(key => QUERY_KEYS.has(key)) ) return false;
+  if ( ("flavor" in data) && (typeof data.flavor !== "string") ) return false;
+  // One change at a time per message: two owners clicking at once can't interleave.
+  await inTurn(target.id, () => target.update(data));
   return true;
 }
 

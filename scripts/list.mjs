@@ -184,21 +184,21 @@ export function removedFrom(owner) {
 /** Add tokens to a card's targets. `joining` (a save joining) skips tokens removed by hand. */
 export async function addTargets(owner, tokens, { joining = false } = {}) {
   const { TargetsField } = dnd5e.dataModels.chatMessage.fields;
-  const known = new Set(owner.system.targets.map(t => t.token));
+  // By targetKey (token, else actor), as everywhere: a tokenless actor's descriptor has no token.
+  const known = new Set(owner.system.targets.map(targetKey));
   const removed = removedFrom(owner);
-  const added = TargetsField.getDescriptors(tokens).filter(t => !known.has(t.token) && !(joining && removed.has(t.token)));
+  const added = TargetsField.getDescriptors(tokens).filter(t => !known.has(targetKey(t)) && !(joining && removed.has(targetKey(t))));
   if ( !added.length ) return;
-  added.forEach(t => removed.delete(t.token));
+  added.forEach(t => removed.delete(targetKey(t)));
   await owner.update({ "system.targets": [...owner.system.targets, ...added], [`flags.${MODULE_ID}.removed`]: [...removed] });
 }
 
 /** Remove a target and delete its saves on the card (where allowed), so it can save again. */
 async function forget(card, key) {
   memoOf(card.host).failures = [];
-  const saves = card.host.getAssociatedRolls?.("save") ?? [];
-  for ( const save of saves ) {
-    if ( (rollerOf(save) === key) && save.canUserModify(game.user, "delete") ) await save.delete();
-  }
+  const ids = (card.host.getAssociatedRolls?.("save") ?? [])
+    .filter(save => (rollerOf(save) === key) && save.canUserModify(game.user, "delete")).map(save => save.id);
+  if ( ids.length ) await ChatMessage.implementation.deleteDocuments(ids);
   return removeTarget(card.owner, key);
 }
 
@@ -438,7 +438,7 @@ function onApplyOne(card, key, button) {
 
 function fillDamage(card, target, { defences, cell, drawer }, state) {
   const { damage } = card;
-  const taken = (damage && target.known) ? takes(damage, target.key, { missed: target.missed }) : null;
+  const taken = (damage && target.known) ? takes(damage, target.key, { missed: target.missed, actor: target.actor }) : null;
   if ( !taken?.calc ) return taken;
   // Left empty while rolling so the amount animates in once rolled (landChanged).
   if ( state.rolling ) return taken;
@@ -583,7 +583,10 @@ function markGiven(card, list) {
     const given = gaveTo(card, actor);
     // Gold only, no check mark: beside an outcome's cross it read as a success.
     setState(pill, given ? "applied" : (pill.dataset.steadyRollsRest || null));
-    declare(pill, actor, cardShows(card));
+    // An attack's pill shows its outcome, by the target's AC.
+    const shows = cardShows(card);
+    if ( pill.dataset.outcome && !isSaveCard(card.host) ) shows.add("ac");
+    declare(pill, actor, shows);
     pill.ariaDescription = given ? localize("STEADY_ROLLS.Target.Given") : null;
     const trash = pill.querySelector(".steady-rolls-remove");
     if ( trash ) trash.ariaLabel = trash.dataset.tooltip = format(`STEADY_ROLLS.Targets.${isSaveCard(card.host) ? "RemoveSave" : "Remove"}`, { name: pill.dataset.name });
@@ -697,7 +700,7 @@ export function showAmounts(host, html) {
   const list = html.querySelector(".steady-rolls-targets");
   if ( !list ) return;
   for ( const row of list.querySelectorAll("[data-key]") ) {
-    const isToken = fromUuidSync(row.dataset.key, { strict: false })?.documentName === "Token";
+    const isToken = /\.Token\.[^.]+$/.test(row.dataset.key); // A token's uuid ends with its id; no lookup.
     row.dataset[isToken ? "tokenUuid" : "actorUuid"] = row.dataset.key;
     row.addEventListener("pointerover", event => host._onTargetHoverIn?.(event));
     row.addEventListener("pointerout", event => host._onTargetHoverOut?.(event));

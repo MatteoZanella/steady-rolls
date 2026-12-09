@@ -45,11 +45,12 @@ export async function undoDamage(message, actor) {
   if ( !entries.length ) return;
   const total = field => entries.reduce((sum, e) => sum + (e.hp?.[field] ?? 0), 0);
   const hp = actor.system.attributes.hp;
-  const source = actor.system._source.attributes.hp;
+  const tempmax = (actor.system._source.attributes.hp.tempmax ?? 0) - total("tempmax");
+  // dnd5e's hp.max leaves out the temporary maximum: the ceiling is both, as they will be.
   await actor.update({
-    [`${HP}.value`]: Math.clamp(hp.value - total("value"), 0, hp.max),
+    [`${HP}.value`]: Math.clamp(hp.value - total("value"), 0, Math.max(hp.max + tempmax, 0)),
     [`${HP}.temp`]: Math.max(hp.temp - total("temp"), 0),
-    [`${HP}.tempmax`]: source.tempmax - total("tempmax"),
+    [`${HP}.tempmax`]: tempmax,
     ...pruned(actor),
     [recordOf(message.id)]: _del
   }, { dnd5e: { concentrationCheck: false } });

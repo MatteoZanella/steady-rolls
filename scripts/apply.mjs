@@ -72,8 +72,13 @@ export async function applyTargets(card, ready, button, { stay = false } = {}) {
   await holding(() => Promise.all(ready.map(({ key, name, actor, options, effects }) => inTurn(actor.uuid, async () => {
     const ok = await attempt(`apply to ${name}`, async () => {
       // Look the actor up again per step: a token's synthetic actor is rebuilt whenever it changes.
-      if ( options ) await actorOf(key).applyDamage(damages, { ...options, isDelta: true, origin: damage, [MODULE_ID]: choicesOf(damage, key) });
-      for ( const effect of effects ) await giveEffect(host, effect, actorOf(key));
+      // Two listed tokens of one linked actor are one creature: whichever turn comes second skips what's given.
+      if ( options && !appliedTo(damage, actorOf(key)).length ) {
+        await actorOf(key).applyDamage(damages, { ...options, isDelta: true, origin: damage, [MODULE_ID]: choicesOf(damage, key) });
+      }
+      for ( const effect of effects ) {
+        if ( !appliedEffect(actorOf(key), effect, host) ) await giveEffect(host, effect, actorOf(key));
+      }
       return true;
     });
     if ( !ok ) failed.push(name);

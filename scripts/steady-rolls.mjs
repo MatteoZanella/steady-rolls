@@ -31,11 +31,11 @@ import { withConcentrationResult, withConcentrationSave } from "./concentration.
 import { onPreCreateHitDie } from "./hitdice.mjs";
 import { onPreRoll, onPreUseActivity, registerSettings } from "./settings.mjs";
 import {
-  addOwnCardButtons, hostOf, onPostUseActivity, onPreCreateMessage, onRollAttack, refreshCards,
+  hostOf, onPostUseActivity, onPreCreateMessage, onRollAttack, refreshCards,
   withOwnCard, withStrikeAttack, withStrikeCascade, withStrikeUsage
 } from "./strikes.mjs";
 import {
-  onCreateTemplate, onDestroyRegion, onPostCreateTemplate, onPostUseTemplate, onPreCreateTemplate, onPreUseTemplate,
+  onCanvasTearDown, onCreateTemplate, onDestroyRegion, onPostCreateTemplate, onPostUseTemplate, onPreCreateTemplate, onPreUseTemplate,
   onRefreshRegion, onPreUpdateRegion, withTemplateTargets
 } from "./targets.mjs";
 
@@ -284,7 +284,6 @@ Hooks.once("init", () => {
       html.classList.add("steady-rolls-plain", "compact");
       nameHeader(message, html);
     }
-    addOwnCardButtons(message, html);
     markButtonRows(html);
     discloseHeader(html);
     decorate(message, html);
@@ -318,6 +317,7 @@ Hooks.once("init", () => {
   Hooks.on("dnd5e.createMeasuredTemplate", onCreateTemplate);
   Hooks.on("refreshRegion", onRefreshRegion);
   Hooks.on("destroyRegion", onDestroyRegion);
+  Hooks.on("canvasTearDown", onCanvasTearDown);
   Hooks.on("preUpdateRegion", onPreUpdateRegion);
   Hooks.on("dnd5e.postCreateMeasuredTemplate", onPostCreateTemplate);
   Hooks.on("updateChatMessage", onTargetsChanged);

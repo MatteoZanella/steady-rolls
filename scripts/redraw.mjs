@@ -72,6 +72,8 @@ export const SHOWN = {
 /** Declare the actor (by uuid) a row or pill shows, and which of SHOWN's words. */
 export function declare(element, actor, shows) {
   element.dataset.steadyRollsActor = actor?.uuid ?? "";
+  // An unlinked token's actor keeps its world actor's id, and takes its ownership from it.
+  element.dataset.steadyRollsActorId = actor?.id ?? "";
   element.dataset.steadyRollsShows = [...shows].join(" ");
 }
 
@@ -107,7 +109,10 @@ function actorIn(document) {
 /** Redraw the cards whose rows or pills show this of the actor. */
 function touch(actor, words, why) {
   if ( !actor?.uuid || !words.size ) return;
-  const selector = `.message .steady-rolls-targets [data-steady-rolls-actor="${CSS.escape(actor.uuid)}"]`;
+  const byUuid = `[data-steady-rolls-actor="${CSS.escape(actor.uuid)}"]`;
+  // A world actor's ownership is its unlinked tokens' too.
+  const byId = (!actor.isToken && words.has("access")) ? `, [data-steady-rolls-actor-id="${CSS.escape(actor.id)}"]` : "";
+  const selector = `.message .steady-rolls-targets :is(${byUuid}${byId})`;
   for ( const element of document.querySelectorAll(selector) ) {
     const shown = (element.dataset.steadyRollsShows ?? "").split(" ").filter(word => words.has(word));
     if ( !shown.length ) continue;

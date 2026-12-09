@@ -56,6 +56,13 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 
 ### Fixed
 
+- A player switching advantage on their roll in a card the GM made no longer fails.
+- Undoing damage no longer cuts hit points to the maximum without its temporary bonus.
+- Two listed tokens of one linked creature no longer both take the damage.
+- Creatures without a token can be added as targets.
+- Effect bonuses keep their names in a breakdown when one is a penalty or the formula isn't spaced.
+- An area cast by a neutral creature targets the neutral as its allies, and anyone as its enemies.
+- Cards update when a creature's ownership changes for its unlinked tokens, or when a target's AC changes for another's pill.
 - Undoing healing no longer asks for a concentration save.
 - Temporary hit points given from a card can be undone.
 - A target's undo takes back only what you may give.

@@ -433,6 +433,11 @@ export function withOwnCard(Base) {
         const strike = `${game.i18n.localize("DND5E.Attack")} ${strikeNumber(attack)}`;
         context.header = { ...context.header, subtitle: [context.header.subtitle, strike].filterJoin(" • ") };
       }
+      // A card of its own carries its usage card's buttons, as a strike card does (damage-card.hbs).
+      const usage = this.parent.system?.origin;
+      const buttonGroups = (isOwnCard(this.parent) && isUsage(usage) && usage.getAssociatedActivity())
+        ? usage.system.strikeButtonGroups?.(this.parent) : null;
+      if ( !foundry.utils.isEmpty(buttonGroups ?? {}) ) context.ownButtons = { buttonGroups, usageId: usage.id, hostId: this.parent.id };
       return context;
     }
   };
@@ -448,20 +453,6 @@ function damageTypes(parts) {
     types.set(part.type, type);
   }
   return Array.from(types.values(), t => ({ ...t, name: t.label, label: `${t.total} ${t.label}` })).filter(t => t.src);
-}
-
-/** A damage-only card's buttons, as on a strike card: it acts for its usage card. */
-let ownCardButtons;
-export function addOwnCardButtons(message, html) {
-  const usage = message.system?.origin;
-  if ( !isOwnCard(message) || !isUsage(usage) || !usage.getAssociatedActivity() ) return;
-  const buttonGroups = usage.system.strikeButtonGroups?.(message);
-  if ( foundry.utils.isEmpty(buttonGroups ?? {}) ) return;
-  ownCardButtons ??= Handlebars.compile(
-    '<div data-message-id="{{ usageId }}" data-steady-rolls-host="{{ hostId }}">{{> "dnd5e.card-buttons" }}</div>'
-  );
-  html.querySelector(".message-content")?.insertAdjacentHTML("beforeend",
-    ownCardButtons({ buttonGroups, usageId: usage.id, hostId: message.id }));
 }
 
 /**

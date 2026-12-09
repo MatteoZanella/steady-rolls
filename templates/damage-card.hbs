@@ -6,3 +6,9 @@
 {{#if targetList}}
 {{> "modules/steady-rolls/templates/target-rows.hbs" }}
 {{/if}}
+{{!-- dnd5e reads the card from the closest [data-message-id], so buttons act for the usage card. --}}
+{{#with ownButtons}}
+<div data-message-id="{{ usageId }}" data-steady-rolls-host="{{ hostId }}">
+    {{> "dnd5e.card-buttons" }}
+</div>
+{{/with}}

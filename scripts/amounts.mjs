@@ -47,11 +47,15 @@ function ignoreFrom(saved) {
 /** Restore the last application's choices so, after a reload or on another client, it reads as given, not changed. */
 function restoreChoices(damage, key, entries) {
   const choices = entries.findLast(e => e.choices)?.choices;
+  if ( !choices ) return;
+  // By content: Foundry rebuilds the actor's flags on every update.
   const restored = memoOf(damage).restored ??= new Map();
-  if ( !choices || (restored.get(key) === choices) ) return;
-  restored.set(key, choices);
+  const stamp = JSON.stringify(choices);
+  if ( restored.get(key) === stamp ) return;
+  restored.set(key, stamp);
   const own = engineFor(damage).getTargetOptions(key);
   if ( Number.isFinite(choices.multiplier) ) own.multiplier = choices.multiplier;
+  else delete own.multiplier; // Given on Auto.
   own.ignore = ignoreFrom(choices.ignore);
 }
 
@@ -61,8 +65,7 @@ function restoreChoices(damage, key, entries) {
  * @returns {{ actor: Actor5e, options: object, calc: object|null, auto: { calc: object|null, multiplier: number }, applied: { amount: number, value: number, temp: number }|null, set: boolean, heals: boolean }|null}
  *   `options`: what Apply passes to dnd5e; `set`: multiplier set by hand; `heals`: multiplier is -1.
  */
-export function takes(damage, key, { missed = false } = {}) {
-  const actor = actorOf(key);
+export function takes(damage, key, { missed = false, actor = actorOf(key) } = {}) {
   if ( !observes(actor) ) return null;
   const entries = appliedTo(damage, actor);
   restoreChoices(damage, key, entries);

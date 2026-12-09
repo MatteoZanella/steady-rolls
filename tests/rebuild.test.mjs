@@ -222,6 +222,10 @@ describe("a change by the owner of the actor who rolled", () => {
     message.getAssociatedActor = () => roller(["player"]);
     expect(await onSaveRollsQuery({ message: message.id, data: { content: "forged" } }, { user: game.user })).toBe(false);
     expect(await onSaveRollsQuery({ message: message.id, data: { rolls: [], "flags.steady-rolls.rolling": 1 } }, { user: game.user })).toBe(true);
+    // Switching advantage also writes the flavor; other flags of the module are not the owner's to set.
+    expect(await onSaveRollsQuery({ message: message.id, data: { rolls: [], flavor: "Advantage" } }, { user: game.user })).toBe(true);
+    expect(await onSaveRollsQuery({ message: message.id, data: { flavor: 3 } }, { user: game.user })).toBe(false);
+    expect(await onSaveRollsQuery({ message: message.id, data: { "flags.steady-rolls.removed": [] } }, { user: game.user })).toBe(false);
     message.getAssociatedActor = () => roller([]);
     expect(await onSaveRollsQuery({ message: message.id, data: { rolls: [] } }, { user: game.user })).toBe(false);
   });

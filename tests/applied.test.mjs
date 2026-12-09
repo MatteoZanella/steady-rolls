@@ -77,6 +77,16 @@ describe("applied damage", () => {
     expect(applied.appliedTo(card, goblin)).toEqual([]);
   });
 
+  it("is undone up to the hit point maximum with its temporary maximum, as it will be", async () => {
+    const applied = await import("../scripts/applied.mjs");
+    const card = game.messages.add(new Message({ type: "damage" }));
+    const goblin = actor({ value: 45, max: 40 });
+    goblin.system._source.attributes.hp.tempmax = 10; // 50 in all, with a temporary +10.
+    await applyDamage(applied, goblin, 12, { [`${HP}.value`]: 33 }, card);
+    await applied.undoDamage(card, goblin);
+    expect(goblin.update.mock.lastCall[0][`${HP}.value`]).toBe(45); // Not cut to the base 40.
+  });
+
   it("records nothing for damage from no card, and drops the records of cards deleted since", async () => {
     const applied = await import("../scripts/applied.mjs");
     const goblin = actor({ flags: { [MODULE]: { applied: { gone: [{ amount: 3, hp: { value: -3 } }] } } } });

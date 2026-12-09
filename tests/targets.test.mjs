@@ -61,6 +61,9 @@ describe("tokensInside", () => {
     expect(ids(tokensInside(activity("ally"), [region]))).toEqual(["friend"]);
     expect(ids(tokensInside(activity("enemy"), [region]))).toEqual(["foe"]);
     expect(ids(tokensInside(activity("enemy", HOSTILE), [region]))).toEqual(["friend"]);
+    // A neutral caster: its allies the neutral, and no side to have enemies of, so anyone.
+    expect(ids(tokensInside(activity("ally", NEUTRAL), [region]))).toEqual(["bystander"]);
+    expect(ids(tokensInside(activity("enemy", NEUTRAL), [region]))).toEqual(["friend", "foe", "bystander"]);
   });
 
   it("takes hidden tokens for the GM only", async () => {

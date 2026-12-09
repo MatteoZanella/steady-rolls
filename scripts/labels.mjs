@@ -8,13 +8,35 @@ import { breakdownsOf } from "./rebuild.mjs";
 const PLAIN_NUMBER = /^\s*[+-]?\d+\s*$/;
 const SINGLE_TERM = /^\s*[+-]?[\w@.]+\s*$/;
 
-const normalize = formula => String(formula ?? "").replace(/\s+/g, " ").trim();
-
 /** Whether pieces have the same terms as a formula, in any order. */
 function sameSum(pieces, formula, data = {}) {
-  const terms = f => normalize(Roll.replaceFormulaData(String(f), data, { missing: "0" }))
-    .split(" + ").sort().join("|");
+  const terms = f => signedTerms(Roll.replaceFormulaData(String(f), data, { missing: "0" }));
   return terms(pieces.map(p => p.formula).join(" + ")) === terms(formula);
+}
+
+/** A formula's top-level terms with their signs ("+1", "-2", "+(1d4+1)"), sorted, zeros dropped: spacing and order don't matter. */
+function signedTerms(formula) {
+  const terms = [];
+  let sign = 1;
+  let term = "";
+  let depth = 0;
+  const push = () => {
+    if ( term && (term !== "0") ) terms.push(`${(sign < 0) ? "-" : "+"}${term}`);
+    term = "";
+    sign = 1;
+  };
+  for ( const c of String(formula ?? "").replace(/\s+/g, "") ) {
+    if ( (depth === 0) && ((c === "+") || (c === "-")) ) {
+      if ( term ) push();
+      if ( c === "-" ) sign = -sign;
+      continue;
+    }
+    if ( c === "(" ) depth++;
+    if ( c === ")" ) depth--;
+    term += c;
+  }
+  push();
+  return terms.sort().join("|");
 }
 
 /** Label for a named part that resolves to a plain number. */

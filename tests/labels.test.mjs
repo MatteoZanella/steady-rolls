@@ -41,6 +41,13 @@ describe("onPostBuildD20", () => {
     });
   });
 
+  it("splits it whatever the spacing, and with a penalty among the pieces", async () => {
+    const owner = actor({ rules: [{ value: "3", name: "Bless" }, { value: "-1", name: "Curse" }] });
+    expect(await attack(["@ruleBonus"], { ruleBonus: "3-1" }, owner)).toEqual({
+      parts: ["3", "-1"], labels: ["Bless", "Curse"]
+    });
+  });
+
   it("keeps the effect bonus whole, under a generic label, when the pieces don't add up", async () => {
     const owner = actor({ rules: [{ value: "2", name: "Bless" }] });
     expect(await attack(["@ruleBonus"], { ruleBonus: "3" }, owner)).toEqual({
