@@ -6,76 +6,40 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 
 ### Added
 
-#### Target list
-
-- Every card with targets lists them under its rolls: each target's outcome (hit or miss against its AC, or its save), the damage it takes and the effects it gets. It replaces dnd5e's damage tray, effects tray and target pills.
-- One **Apply** gives damage and effects to every target that's ready, and **Undo all** takes them back, also when only some were given. Each target's details have their own Apply and Undo.
-- Click a target's amount to leave it out or put it back, or to take back damage already given.
-- Open a target's details to bypass its resistances, immunities and vulnerabilities one by one, or to set the multiplier by hand (Auto, ×0 to ×2, Heal). The GM also sees the hit points left.
-- The card's effects are toggles on each row, set by the outcome. Past two, they stack.
-- Hold **Shift** to undo everything a card gave a target, or to remove the target.
-- If a target's AC changes after the attack (Shield, an effect), a refresh mark lets the attacker or the GM recompute hit or miss.
-- What you see follows your permission: owners and the GM get the full row, observers the row without actions, everyone else a compact pill with what dnd5e shows players.
-- The list folds into pills once everything is given, or by hand. Click a pill to open the list at that target.
-- Hovering a target highlights its token.
-
-#### Choosing targets
-
-- A card keeps the targets it had when used, the tokens inside its placed area, or your own token for an activity that affects only you.
-- The card's author and the GM can add their targeted or selected tokens, remove a target, and place the area, all from the list.
-
-#### Save cards
-
-- Each target's save shows in its row. A save still to roll is a **Roll** for its owner and an hourglass for everyone else; your own next step stands out.
-- **Roll for …** rolls for your tokens still to save. For the GM, it rolls only creatures no player owns.
-- You see a save's success or failure whenever you can see its DC.
-- **Legendary Resistance** is a toggle on a failed save's total: click to spend a use and turn the save into a success, click again to give the use back. The new "Show Legendary Resistance" setting decides whether players see it.
-
-#### Rolls
-
-- Every roll is one compact box: a short caption ("Wis save · DC 13"), the total in green or red against the DC, and the die. Plain `/r` rolls, reroll cards and hit dice look the same.
-- Switch advantage, disadvantage or a critical after rolling, from the controls beside the total.
-- A roll still to make shows as the box it will fill, with its Roll button; anyone else sees it waiting.
-- Breakdowns open inside the box: one line of dice, modifiers as badges with their sum.
-- Hit dice rolled back to back, by hand or during a short rest, join one card if less than 30 seconds apart.
-- With Dice So Nice, totals appear as the dice land, and hit dice are thrown one after another.
-- Death saves show their tally. A concentration save shows inside dnd5e's prompt, with Break Concentration when it fails.
+- **Target list** on every card: hit, miss or save, damage and effects per target. Replaces dnd5e's trays.
+- **Apply** and **Undo all** for every target; per-target Apply, Undo and multiplier.
+- Bypass resistances, immunities and vulnerabilities per target.
+- Add or remove targets from the list; areas target the tokens inside.
+- Save rows: **Roll** for your own, hourglass for others; **Roll for …** for all yours.
+- **Legendary Resistance** toggle on a failed save, undoable, death saves included.
+- Compact roll boxes with inline breakdowns, for every roll.
+- Advantage, disadvantage and critical switchable after the roll, death saves and initiative included.
+- Hit dice within 30 seconds join one card.
+- Death save tally on the card.
 
 ### Changed
 
-- Requires dnd5e 6.1 and Foundry 14 (verified on 6.1.0 and 14.370). On dnd5e 6.0, stay on 0.2.0-beta.2.
-- A new look for light and dark themes: raised buttons, tinted toggles, gold for what's chosen or given, clearer green and red for outcomes, and damage types told apart by colour.
-- Damage given is recorded on the actor that took it, so players can apply and undo damage on their own tokens without a GM connected. dnd5e's "Allow Player Damage Application" still decides who gets Apply.
-- Cards redraw only when something they show changes, and Apply or Undo all redraws once: less stutter with many cards in the chat.
-- If a dnd5e update breaks something Steady Rolls relies on, it leaves dnd5e's cards as they are instead of breaking them.
+- Requires dnd5e 6.1 and Foundry 14.
+- New look, light and dark.
+- Damage given is recorded on the target: players apply and undo without a GM.
+- Fewer redraws: less stutter.
 
 ### Removed
 
-- Cards no longer follow your current targets, and the "Cards follow targets" setting is gone: change a card's targets from its list.
-- dnd5e's Apply tray marks and their undo: the target list replaces them.
+- "Cards follow targets": edit targets from the list.
+- dnd5e's Apply tray marks.
 
 ### Fixed
 
-- A player switching advantage on their roll in a card the GM made no longer fails.
-- Undoing damage no longer cuts hit points to the maximum without its temporary bonus.
-- Two listed tokens of one linked creature no longer both take the damage.
-- Creatures without a token can be added as targets.
-- Effect bonuses keep their names in a breakdown when one is a penalty or the formula isn't spaced.
-- An area cast by a neutral creature targets the neutral as its allies, and anyone as its enemies.
-- Cards update when a creature's ownership changes for its unlinked tokens, or when a target's AC changes for another's pill.
-- Undoing healing no longer asks for a concentration save.
-- Temporary hit points given from a card can be undone.
-- A target's undo takes back only what you may give.
-- Apply uses each target's current hit points, not those from when the list was drawn.
-- Taking or losing cover updates a target's AC on past attacks at once.
-- With Dice So Nice, a roll changed on someone else's card no longer stays hidden for 30 seconds, a second session of the same user no longer throws the dice again, and an attack rolled outside a card is no longer held back.
-- With dnd5e's card summaries off, cards keep dnd5e's trays (so damage can't be applied twice), and deleting a concentration prompt no longer deletes its saves.
-- A player's own save against the GM's spell no longer shows its result when the GM hides the DC.
-- Hit dice join their card by the server's clock, so a computer with a wrong clock behaves.
-- Two attacks made at once (a double click) are numbered apart.
-- A macro that uses an activity without its dialog keeps it without, even for spells with a choice.
-- The item card's header opens its description from the keyboard too.
-- Windows high contrast and reduced motion cover the new looks.
+- Switching advantage on a GM's card as a player.
+- Hidden DCs no longer leak a save's result.
+- Effect bonus names in breakdowns.
+- Neutral casters' area targeting.
+- Cover changes update past attacks.
+- Dice So Nice: stuck hidden rolls, double throws.
+- Double-clicked attacks numbered apart.
+- Macros skipping the dialog keep skipping it.
+- Card summaries off: dnd5e's trays kept.
 
 ## [0.2.0-beta.2] - 2026-11-08
 

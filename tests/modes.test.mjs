@@ -147,7 +147,7 @@ describe("d20 rolls", () => {
 
 describe("death saves", () => {
   it("records on the save's message the tally after it, as dnd5e counts it, full once the count ends", async () => {
-    const { onPostRollDeathSave, onRollDeathSave } = await load();
+    const { onPostRollDeathSave, onRollDeathSave } = await import("../scripts/death.mjs");
     const subject = { system: { attributes: { death: { success: 1, failure: 2 } } } };
     const message = new Message({ type: "save", author: game.user.id });
     const tally = async (updates, outcome) => {
@@ -159,6 +159,33 @@ describe("death saves", () => {
     const reset = { "system.attributes.death.success": 0, "system.attributes.death.failure": 0 };
     expect(await tally(reset, "stable")).toEqual({ success: 3, failure: 2 });
     expect(await tally({ "system.attributes.death.failure": 3 }, "death")).toEqual({ success: 1, failure: 3 });
+  });
+
+  it("applies a changed roll from the counts before the save, taking back a revive's hit point", async () => {
+    const { deathChange } = await import("../scripts/death.mjs");
+    const message = new Message({ type: "save", system: { type: "death", outcome: "revive" },
+      flags: { [MODULE]: { before: { success: 1, failure: 2, hp: 0 } } } });
+    const roll = (total, flags = {}) => ({ total, options: {}, isCritical: false, isFumble: false, ...flags });
+    const failed = deathChange(message, roll(4));
+    expect(failed.actor).toEqual({ "system.attributes.death.failure": 3, "system.attributes.death.success": 1, "system.attributes.hp.value": 0 });
+    expect(failed.message).toMatchObject({ "system.outcome": "death", "system.deltas": { actor: [{ keyPath: "system.attributes.death.failure", delta: 1 }] },
+      [`flags.${MODULE}.death`]: { success: 1, failure: 3 } });
+    message.system.outcome = null;
+    const passed = deathChange(message, roll(12));
+    expect(passed.actor).toEqual({ "system.attributes.death.success": 2, "system.attributes.death.failure": 2 });
+    expect(passed.message[`flags.${MODULE}.death`]).toEqual({ success: 2, failure: 2 });
+  });
+
+  it("changes only its creature's newest death save, and only one that recorded its counts", async () => {
+    const { changesDeath } = await import("../scripts/death.mjs");
+    const speaker = { actor: "lich", token: "t1" };
+    const save = (flags = { [MODULE]: { before: { success: 0, failure: 0, hp: 0 } } }, who = speaker) =>
+      game.messages.add(new Message({ type: "save", system: { type: "death" }, speaker: who, flags }));
+    const older = save();
+    const newer = save();
+    const other = save(undefined, { actor: "lich", token: "t2" });
+    const unrecorded = save({}, { actor: "ghost", token: "t3" });
+    expect([older, newer, other, unrecorded].map(changesDeath)).toEqual([false, true, true, false]);
   });
 });
 

@@ -4,7 +4,9 @@
  * Dice are matched by identity (source tag + copy), not value; untrackable dice block a rebuild.
  */
 import { DAMAGE_TYPES, MODULE_ID, inTurn, memoOf, ownIn } from "./common.mjs";
+import { changesDeath, deathChange } from "./death.mjs";
 import { diceSoNiceHides, isPlaying, isRolling, throwDice } from "./dice.mjs";
+import { changesInitiative, initiativeChange } from "./initiative.mjs";
 
 /** Term option holding a damage die's position in the formula before critical scaling. */
 const SOURCE = "steadyRollsSource";
@@ -59,16 +61,17 @@ export function resultAt(roll, key, index) {
 }
 
 /**
- * How a message's rolls can be rebuilt. Not once their result was applied (death save,
- * initiative, a resisted or concluded save), nor damage with untagged dice.
+ * How a message's rolls can be rebuilt. Not once their result can't follow (a resisted or concluded
+ * save, a death save another came after, an initiative the tracker no longer holds), nor damage
+ * with untagged dice.
  * @returns {"d20"|"damage"|null}
  */
 export function rebuildKind(message) {
   if ( !message.rolls.length ) return null;
   if ( ["attack", "check", "save"].includes(message.type) ) {
-    if ( message.getFlag("core", "initiativeRoll") ) return null;
+    if ( message.getFlag("core", "initiativeRoll") && !changesInitiative(message) ) return null;
     const { type, resisted, outcome } = message.system;
-    if ( (message.type === "save") && ((type === "death") || resisted || outcome) ) return null;
+    if ( (message.type === "save") && (resisted || ((type === "death") ? !changesDeath(message) : outcome)) ) return null;
     return message.rolls.every(roll => roll.validD20Roll && diceOf(roll)) ? "d20" : null;
   }
   if ( !DAMAGE_TYPES.has(message.type) ) return null;
@@ -231,8 +234,11 @@ function ownsRoller(message, user) {
 export const SAVE_ROLLS_QUERY = `${MODULE_ID}.saveRolls`;
 
 /** CONFIG.queries: the GM saves a change of rolls made by the owner of the actor who rolled. */
-/** What a roll's owner may have the GM save on another's message: its rolls, the flavor advantage writes, the rolling mark. */
-const QUERY_KEYS = new Set(["rolls", "flavor", `flags.${MODULE_ID}.rolling`]);
+/**
+ * What a roll's owner may have the GM save on another's message: its rolls, the flavor advantage writes,
+ * the rolling mark, and a death save's result (death.mjs deathChange).
+ */
+const QUERY_KEYS = new Set(["rolls", "flavor", `flags.${MODULE_ID}.rolling`, "system.deltas", "system.outcome", `flags.${MODULE_ID}.death`]);
 
 export async function onSaveRollsQuery({ message, data }, { user }) {
   const target = game.messages.get(message);
@@ -293,11 +299,18 @@ async function save(message, rolls, dice, { mask = false, ...changes } = {}) {
   }
   const masked = (mask || (dice.length > 0)) && diceSoNiceHides();
   if ( masked ) changes[`flags.${MODULE_ID}.rolling`] = game.time.serverTime;
+  // A death save's result is the actor's: apply the new one.
+  const death = deathChange(message, rolls[0]);
+  if ( death ) Object.assign(changes, death.message);
+  const initiative = initiativeChange(message, rolls[0]);
   const data = { ...changes, rolls: rolls.map(roll => roll.toJSON()) };
   if ( message.canUserModify(game.user, "update") ) await message.update(data);
   else if ( !(await game.users.activeGM?.query(SAVE_ROLLS_QUERY, { message: message.id, data })) ) {
     throw new Error("The GM did not save the change");
   }
+  if ( death ) await message.getAssociatedActor()?.update(death.actor);
+  // An initiative's total is its combatants'.
+  for ( const [combatant, total] of initiative ?? [] ) await combatant.update({ initiative: total });
   return { message, dice, masked };
 }
 

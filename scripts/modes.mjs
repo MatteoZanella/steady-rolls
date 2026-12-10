@@ -3,6 +3,7 @@
  * roll's row: caption, d20s, inline breakdown, death save tally.
  */
 import { resistsFor, seesChallenge, showsResisted } from "./access.mjs";
+import { deathResist } from "./death.mjs";
 import { MODULE_ID, attempt, badge, element, format, glyph, labelled, localize, memoOf, ownIn, setOpen } from "./common.mjs";
 import { isPlaying, isRolling } from "./dice.mjs";
 import {
@@ -54,7 +55,10 @@ export function decorateRolls(message, root, summary = null) {
   // Toggles stay in place but inert while dice roll, so they don't flicker; the thrower can still switch.
   const rolling = isRolling(message);
   const inert = blocked || (rolling && !isPlaying(message));
-  if ( switchesAdvantage(message) && (message.system?.type !== "death") ) showAdvantage(message, buttons, { blocked, modifiable, inert });
+  // A roll whose result can't follow any more (rebuild.mjs rebuildKind) keeps its arrows, locked.
+  const switches = switchesAdvantage(message);
+  const locked = message.system?.resisted || ["death", "initiative"].includes(message.system?.type);
+  if ( switches || locked ) showAdvantage(message, buttons, { blocked, modifiable, inert: inert || !switches });
   if ( modifiable && buttons[0] && canCrit(message) ) {
     // While the damage rolls, showing its critical would leak the attack's; unless switched by hand.
     const critical = !!message.rolls[0].isCritical;
@@ -124,12 +128,8 @@ function showResist(message, root, summary, button) {
   // legresLeft: this client's optimistic count while the server hasn't answered (setResisted).
   const { max } = actor.system.resources.legres;
   const value = memoOf(message).legresLeft ?? actor.system.resources.legres.value;
-  const canUndo = resisted && (message.system.type !== "death");
-  // Flag a switch since this copy was last drawn, so its animations all run on this redraw.
-  const drawn = memoOf(message).resistDrawn ??= {};
-  const where = summary ? "card" : "own";
-  if ( (where in drawn) && (drawn[where] !== shown) ) bar.dataset.steadyRollsSwitch = shown ? "on" : "off";
-  drawn[where] = shown;
+  // A death save resisted before this snapshot existed (dnd5e's own Resist) can't be undone.
+  const canUndo = resisted && ((message.system.type !== "death") || !!message.getFlag(MODULE_ID, "resisted"));
   const face = element("span", "steady-rolls-resist-face");
   face.ariaHidden = "true";
   face.append(glyph("resist"));
@@ -147,6 +147,8 @@ function showResist(message, root, summary, button) {
   toggle.dataset.tooltip = "";
   result.dataset.tooltip = toggle.ariaLabel;
   result.classList.add("steady-rolls-resistible");
+  result.dataset.steadyRollsResist = resisted ? "on" : "off";
+  result.toggleAttribute("data-steady-rolls-locked", !action);
   bar.append(toggle);
   // A click on the total toggles resistance instead of opening the breakdown.
   button.addEventListener("click", event => {
@@ -161,13 +163,15 @@ function showResist(message, root, summary, button) {
 async function setResisted(message, resisted) {
   // Read now: a token's actor is rebuilt on update.
   const actor = message.getAssociatedActor();
-  // A death save also changes its tallies, so leave it to dnd5e.
-  if ( resisted && (message.system.type === "death") ) return actor.system.resistSave(message);
+  const death = (message.system.type === "death") ? deathResist(message, actor, resisted) : { actor: {}, message: {} };
+  if ( !death ) return;
   const { spent, value } = actor.system.resources.legres;
   // Optimistic: the server takes about half a second to answer. Reverted if the update fails.
   const memo = memoOf(message);
+  const tally = message.getFlag(MODULE_ID, "death");
   const show = (on, left) => {
     message.updateSource({ "system.resisted": on });
+    if ( tally ) message.updateSource({ [`flags.${MODULE_ID}.death`]: (on === resisted) ? death.message[`flags.${MODULE_ID}.death`] : tally });
     if ( left === undefined ) delete memo.legresLeft;
     else memo.legresLeft = left;
     ui.chat?.updateMessage(message);
@@ -176,8 +180,8 @@ async function setResisted(message, resisted) {
   show(resisted, resisted ? value - 1 : value + 1);
   try {
     await actor.performBulkUpdate({
-      actor: { "system.resources.legres.spent": resisted ? spent + 1 : Math.max(spent - 1, 0) },
-      operations: [{ action: "update", documentName: "ChatMessage", updates: [{ _id: message.id, "system.resisted": resisted }] }]
+      actor: { ...death.actor, "system.resources.legres.spent": resisted ? spent + 1 : Math.max(spent - 1, 0) },
+      operations: [{ action: "update", documentName: "ChatMessage", updates: [{ ...death.message, _id: message.id, "system.resisted": resisted }] }]
     });
     delete memo.legresLeft;
   }
@@ -441,32 +445,6 @@ function caption(message, [name, detail], text) {
 /* -------------------------------------------- */
 /*  Death saves                                 */
 /* -------------------------------------------- */
-
-/** Death save tallies held between the roll and its message's flag. */
-const tallies = new WeakMap();
-
-/**
- * dnd5e.rollDeathSaveV2: capture the tally after this save, which dnd5e keeps only on the actor
- * and resets when the count ends.
- */
-export function onRollDeathSave(rolls, { subject, updates = {}, outcome } = {}) {
-  const message = rolls?.[0]?.parent;
-  const death = subject?.system.attributes?.death;
-  if ( !message || !death ) return;
-  const now = field => updates[`system.attributes.death.${field}`] ?? death[field] ?? 0;
-  const tally = { success: now("success"), failure: now("failure") };
-  if ( (outcome === "stable") || (outcome === "revive") ) Object.assign(tally, { success: 3, failure: death.failure ?? 0 });
-  else if ( outcome === "death" ) Object.assign(tally, { success: death.success ?? 0, failure: 3 });
-  tallies.set(message, tally);
-}
-
-/** dnd5e.postRollDeathSave: record the tally on the message (runs on the roller's client only). */
-export function onPostRollDeathSave(rolls, { message } = {}) {
-  const tally = message && tallies.get(message);
-  if ( !tally ) return;
-  tallies.delete(message);
-  return message.setFlag(MODULE_ID, "death", tally);
-}
 
 /** A death save's tally as pips; hidden while the dice roll, as it would tell the result. */
 function deathPips(message) {

@@ -91,19 +91,19 @@ export function withConcentrationSave(Base) {
      */
     async _prepareContext(options) {
       const context = await super._prepareContext(options);
-      for ( const button of context.buttons ?? [] ) {
-        const call = callOf(this, this.buttons[button.index] ?? button);
-        if ( call ) button.call = { ...call, action: button.action, index: button.index };
-      }
-      if ( !asksConcentration(this) || !summariesOn() ) return context;
-      const saves = this.parent.getAssociatedRolls("save").filter(m => m.visible);
-      if ( !saves.length ) return context;
-      context.summaries = await Promise.all(saves.map(async save => ({
+      // A concentration save made from the prompt takes its button's place.
+      const saves = (asksConcentration(this) && summariesOn()) ? this.parent.getAssociatedRolls("save").filter(m => m.visible) : [];
+      if ( saves.length ) context.summaries = await Promise.all(saves.map(async save => ({
         id: save.id, html: await save.system.render({ summary: true }), canBreak: save.system.canBreakConcentration
       })));
-      for ( const button of context.buttons ) {
-        if ( this.buttons[button.index].type === "concentration" ) button.hidden = true;
-      }
+      // Checks and saves as the roll boxes they become (`calls`); dnd5e's other buttons as they are.
+      const buttons = (context.buttons ?? []).map(button => {
+        const call = callOf(this, this.buttons[button.index] ?? button);
+        return { button, call: call && { ...call, action: button.action, index: button.index } };
+      });
+      const answered = saves.length ? (b => this.buttons[b.index]?.type === "concentration") : () => false;
+      context.calls = buttons.filter(({ button, call }) => call && !button.hidden && !answered(button)).map(({ call }) => call);
+      context.buttons = buttons.filter(({ call }) => !call).map(({ button }) => button);
       return context;
     }
   };

@@ -352,6 +352,19 @@ function createSettings() {
 }
 
 /** A chat message, enough of ChatMessage5e: flags, rolls (stored as data, as Foundry does), permissions. */
+/** dnd5e 6.1's AttributesFields.applyDeathSaveResult. */
+function applyDeathSaveResult(death, { isSuccess, isCritical = false, isFumble = false }) {
+  const key = field => `system.attributes.death.${field}`;
+  if ( isSuccess && isCritical ) return { outcome: "revive", updates: { [key("success")]: 0, [key("failure")]: 0, "system.attributes.hp.value": 1 } };
+  if ( isSuccess ) {
+    const successes = (death.success || 0) + 1;
+    if ( successes >= 3 ) return { outcome: "stable", updates: { [key("success")]: 0, [key("failure")]: 0 } };
+    return { outcome: null, updates: { [key("success")]: successes } };
+  }
+  const failures = Math.min((death.failure || 0) + (isFumble ? 2 : 1), 3);
+  return { outcome: (failures >= 3) ? "death" : null, updates: { [key("failure")]: failures } };
+}
+
 export class Message {
   constructor({ id = utils.randomID(), type = "base", author = "player", ...data } = {}) {
     Object.assign(this, { id, type, author, rolls: [], flags: {}, system: {}, isContentVisible: true, ...data });
@@ -472,7 +485,7 @@ function install() {
     },
     dnd5e: {
       utils: { areKeysPressed: () => false },
-      dataModels: { abstract: { ChatMessageDataModel } }
+      dataModels: { abstract: { ChatMessageDataModel }, actor: { AttributesFields: { applyDeathSaveResult } } }
     }
   });
 }

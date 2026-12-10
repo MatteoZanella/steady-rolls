@@ -1,15 +1,5 @@
 {{!-- Attack inside its card: its targets are in the card's list. Context: AttackMessageData#_prepareContext. --}}
-{{#if mastery}}
-<p class="supplement">
-    <strong>{{ localize "DND5E.WEAPON.Mastery.Flavor" }}</strong>
-    {{#if mastery.reference}}
-    <a class="content-link" draggable="true" data-link data-uuid="{{ mastery.reference }}"
-       data-tooltip="{{ mastery.label }}">{{ mastery.label }}</a>
-    {{else}}
-    {{ mastery.label }}
-    {{/if}}
-</p>
-{{/if}}
+{{> "modules/steady-rolls/templates/mastery.hbs" }}
 
 {{#each rolls}}
 <section class="icon-row steady-rolls-roll">{{> "modules/steady-rolls/templates/caption.hbs" ../caption }}{{{ this }}}</section>

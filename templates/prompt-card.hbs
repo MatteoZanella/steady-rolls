@@ -13,19 +13,13 @@
         {{/if}}
     </div>
     {{/each}}
-    {{#each buttons}}
-    {{#if call}}
-    {{#unless hidden}}{{> "modules/steady-rolls/templates/roll-call.hbs" call }}{{/unless}}
-    {{/if}}
-    {{/each}}
+    {{#each calls}}{{> "modules/steady-rolls/templates/roll-call.hbs" }}{{/each}}
     <div class="card-buttons">
         {{#each buttons}}
-        {{#unless call}}
         <button type="button" data-action="{{ action }}" data-index="{{ index }}" {{#if hidden}}hidden{{/if}}>
             <span class="visible-dc">{{{ label.value }}}</span>
             <span class="hidden-dc">{{{ label.hidden }}}</span>
         </button>
-        {{/unless}}
         {{/each}}
     </div>
 </div>

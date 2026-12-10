@@ -163,6 +163,15 @@
     }
   }
 
+  /* Text that may run long: one line, cut with "…", giving way first. */
+  :is(.steady-rolls-caption > span, .constant-term .dice > .flavor, .steady-rolls-bar > .steady-rolls-context, .steady-rolls-badge,
+    .steady-rolls-name > :first-child, :is(.steady-rolls-adds, .steady-rolls-save-roll) > button > .steady-rolls-for,
+    .steady-rolls-source-name, .steady-rolls-one-what, .steady-rolls-what) {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* Over dnd5e's header sizes; the activity icon is hidden (the subtitle names the activity). */
   .card-header {
     .activity-icon { display: none; }
@@ -235,12 +244,6 @@
     font-weight: bold;
     margin: 0;
     min-block-size: var(--sr-chip);
-    > span {
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
     > .steady-rolls-tool:first-of-type { margin-inline-start: auto; }
     /* The context (a count, a DC) is never cut: the name before it shrinks. */
     > .steady-rolls-context { flex: none; }
@@ -456,11 +459,7 @@
       font-size: var(--font-size-12);
       font-weight: bold;
       margin: 0;
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
       text-transform: none;
-      white-space: nowrap;
     }
   }
   /* One damage type: parts show their dice only (the total is the roll's); several: each ends with its type icon and total. */
@@ -494,11 +493,7 @@
   }
   .steady-rolls-bar > .steady-rolls-context {
     font-size: var(--font-size-12);
-    min-inline-size: 0;
     order: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     &::before { content: none; }
   }
 
@@ -518,7 +513,7 @@
       min-block-size: var(--sr-row);
       padding-inline: 0.5rem;
     }
-    &:has(> .steady-rolls-bar > button.dice-roll:not(:disabled):hover):not(.steady-rolls-outcome *) { background-image: var(--sr-layer-hover); }
+    &:has(> .steady-rolls-bar > button.dice-roll:not(:disabled):hover:not(:has(.steady-rolls-resistible:hover))):not(.steady-rolls-outcome *) { background-image: var(--sr-layer-hover); }
     &:has(> .steady-rolls-bar > button.dice-roll:focus-visible) {
       outline: 2px solid var(--sr-focus);
       outline-offset: 2px;
@@ -681,15 +676,6 @@
       position: absolute;
     }
     &:is(button:not([aria-disabled="true"]):hover) { color: var(--color-text-primary); }
-    &:is(button):is(:disabled, [aria-disabled="true"]) {
-      border-color: var(--sr-line);
-      color: var(--sr-disabled-content);
-    }
-    &:is(button):is([aria-pressed="true"], [aria-checked="true"]) {
-      background-color: var(--sr-toggle-container);
-      border-color: transparent;
-      color: var(--sr-toggle-tone);
-    }
     &:is(span) {
       background-color: var(--sr-toggle-container);
       border: none;
@@ -807,19 +793,12 @@
         padding-inline: 0;
       }
     }
-    > [aria-checked="false"] { opacity: 0; }
+    @media (hover: hover) { > [aria-checked="false"] { opacity: 0; } }
   }
   :is(.steady-rolls-roll, .steady-rolls-target):is(:hover, [data-steady-rolls-hover], :has(:focus-visible)) .steady-rolls-segmented > * {
     display: inline-flex;
     opacity: 1;
     visibility: visible;
-  }
-  @media (hover: none) {
-    .steady-rolls-segmented > * {
-      display: inline-flex;
-      opacity: 1;
-      visibility: visible;
-    }
   }
   /* A d20 bar: [lead][⌄][total][⌃][die], the total centred; a subgrid so the button's total and die find their columns. */
   .steady-rolls-roll[data-steady-rolls-d20]:not(.steady-rolls-outcome *) > .steady-rolls-bar {
@@ -893,15 +872,6 @@
     translate: -50% -50%;
     > i { font-size: 0.85em; }
   }
-  .steady-rolls-bar[data-steady-rolls-resisted]:not([data-steady-rolls-switch=on]) > :is(.steady-rolls-segmented, [data-side]) { display: none; }
-  /* Just switched (modes.mjs showResist): the arrows fade as the dragon takes the total. */
-  .steady-rolls-bar[data-steady-rolls-switch=on] > :is(.steady-rolls-segmented, [data-side]) {
-    animation: steady-rolls-fade-out var(--sr-fast) var(--sr-ease) forwards;
-    pointer-events: none;
-  }
-  .steady-rolls-bar[data-steady-rolls-switch=off] > :is(.steady-rolls-segmented, [data-side]) {
-    animation: steady-rolls-fade-in var(--sr-fast) var(--sr-ease);
-  }
   :is(.steady-rolls-bar[data-steady-rolls-resisted], .steady-rolls-bar:has(> .resist:focus-visible), .steady-rolls-resistible:hover)
     .total:has(> .steady-rolls-resist-face) {
     visibility: hidden;
@@ -923,8 +893,17 @@
     display: inline-flex;
     padding-inline: 0.25rem;
   }
-  .steady-rolls-roll button.dice-roll .steady-rolls-resistible > .total:has(> .steady-rolls-resist-face) { border-color: var(--sr-border-interactive); }
-  .steady-rolls-bar:has(> .resist[aria-disabled="true"]) .steady-rolls-resistible > .total { border-color: var(--sr-line); }
+  /*
+   * A resistible total (modes.mjs showResist): its state on it, data-steady-rolls-resist on or off;
+   * data-steady-rolls-locked when it can't be clicked (no use left, a death save resisted).
+   */
+  /* A toggle at least two digits wide, wherever it stands. */
+  .steady-rolls-roll button.dice-roll .steady-rolls-resistible > .total:has(> .steady-rolls-resist-face) {
+    border-color: var(--sr-border-interactive);
+    justify-content: center;
+    min-inline-size: calc(2ch + 0.5rem + 2px);
+  }
+  .steady-rolls-roll button.dice-roll .steady-rolls-resistible[data-steady-rolls-locked] > .total { border-color: var(--sr-line); }
   .steady-rolls-resistible .steady-rolls-resist-face {
     background-color: transparent;
     block-size: auto;
@@ -938,28 +917,23 @@
     transition: border-radius var(--sr-fast) var(--sr-ease);
     translate: none;
   }
-  /* Half its height, not --sr-radius-full: a 4px-to-999px transition rounds almost instantly. */
-  .steady-rolls-resistible:active .steady-rolls-resist-face,
-  .steady-rolls-bar:has(> .resist[aria-pressed="true"]) .steady-rolls-resistible .steady-rolls-resist-face {
-    border-radius: calc(var(--sr-toggle) / 2);
-  }
-  .steady-rolls-bar:has(> .resist[aria-disabled="true"]) .steady-rolls-resistible:active .steady-rolls-resist-face { border-radius: var(--sr-radius); }
-  .steady-rolls-bar:has(> .resist[aria-pressed="true"]) .steady-rolls-resistible .steady-rolls-resist-face {
+  /* Round is half its height, not --sr-radius-full: a 4px-to-999px transition rounds almost instantly. */
+  .steady-rolls-resistible[data-steady-rolls-resist=on] .steady-rolls-resist-face {
     background-color: var(--sr-toggle-container);
     border-color: transparent;
+    border-radius: calc(var(--sr-toggle) / 2);
     color: var(--sr-toggle-tone);
   }
-  .steady-rolls-resistible:hover .steady-rolls-resist-face { background-image: var(--sr-layer-hover); }
-  .steady-rolls-bar:has(> .resist:focus-visible) .steady-rolls-resistible .steady-rolls-resist-face { outline: 2px solid var(--sr-focus); }
-  .steady-rolls-bar:has(> .resist[aria-pressed="false"]) .steady-rolls-resistible:hover .steady-rolls-resist-face { color: var(--color-text-primary); }
-  .steady-rolls-bar:has(> .resist[aria-disabled="true"]) .steady-rolls-resistible:hover {
-    cursor: not-allowed;
-    .steady-rolls-resist-face {
-      background-image: none;
-      border-color: var(--sr-line);
-      color: var(--sr-muted);
-    }
+  .steady-rolls-resistible:not([data-steady-rolls-locked]) {
+    &:hover .steady-rolls-resist-face { background-image: var(--sr-layer-hover); }
+    &:active .steady-rolls-resist-face { border-radius: calc(var(--sr-toggle) / 2); }
+    &[data-steady-rolls-resist=off]:hover .steady-rolls-resist-face { color: var(--color-text-primary); }
   }
+  .steady-rolls-resistible[data-steady-rolls-locked]:hover {
+    cursor: not-allowed;
+    .steady-rolls-resist-face { border-color: var(--sr-line); }
+  }
+  .steady-rolls-bar:has(> .resist:focus-visible) .steady-rolls-resistible .steady-rolls-resist-face { outline: 2px solid var(--sr-focus); }
   .steady-rolls-bar > .steady-rolls-mode.resist {
     block-size: 1px;
     border: 0;
@@ -984,10 +958,9 @@
     order: 0;
     padding: 0 0.5rem;
     text-transform: uppercase;
-    &[aria-pressed="false"] { opacity: 0; }
+    @media (hover: hover) { &[aria-pressed="false"] { opacity: 0; } }
   }
   .steady-rolls-roll:is(:hover, [data-steady-rolls-hover], :has(:focus-visible)) .steady-rolls-bar > .steady-rolls-mode.critical { opacity: 1; }
-  @media (hover: none) { .steady-rolls-bar > .steady-rolls-mode.critical { opacity: 1; } }
   .steady-rolls-pips {
     display: flex;
     flex: none;
@@ -1074,7 +1047,7 @@
     cursor: var(--cursor-pointer, pointer);
     > .steady-rolls-drawer { cursor: auto; }
     &:has(> .steady-rolls-drawer:not([data-steady-rolls-closed])) { background: color-mix(in oklab, var(--color-text-primary) 4%, transparent); }
-    &:hover:not(:has(button:not(.dice-roll):hover, .steady-rolls-drawer:hover)) { background-image: var(--sr-layer-hover); }
+    &:hover:not(:has(button:not(.dice-roll):hover, .steady-rolls-drawer:hover, .steady-rolls-resistible:hover)) { background-image: var(--sr-layer-hover); }
   }
 
   /* Numbers' line boxes trimmed to the digits so centring ignores the font's ascent and descent;
@@ -1108,13 +1081,12 @@
       position: static;
     }
     /* A natural 20 or 1 colours the die (dnd5e colours by critical and fumble thresholds instead). */
-    &[data-steady-rolls-natural="max"] > i, [data-steady-rolls-natural="max"] > i {
-      color: var(--sr-good);
-      filter: drop-shadow(0 0 0.2em color-mix(in oklab, var(--sr-good) 70%, transparent));
-    }
-    &[data-steady-rolls-natural="min"] > i, [data-steady-rolls-natural="min"] > i {
-      color: var(--sr-bad);
-      filter: drop-shadow(0 0 0.2em color-mix(in oklab, var(--sr-bad) 70%, transparent));
+    /* A natural 20 or 1: the die in its colour, glowing. */
+    &[data-steady-rolls-natural="max"], [data-steady-rolls-natural="max"] { --sr-natural: var(--sr-good); }
+    &[data-steady-rolls-natural="min"], [data-steady-rolls-natural="min"] { --sr-natural: var(--sr-bad); }
+    &[data-steady-rolls-natural] > i, [data-steady-rolls-natural] > i {
+      color: var(--sr-natural);
+      filter: drop-shadow(0 0 0.2em color-mix(in oklab, var(--sr-natural) 70%, transparent));
     }
     /* Positioned: the filter makes the die a layer of its own. */
     .roll {
@@ -1145,16 +1117,12 @@
     white-space: nowrap;
   }
   .steady-rolls-badge {
-    min-inline-size: 0;
-    white-space: nowrap;
     background: var(--sr-tint);
     border-radius: var(--sr-radius);
     color: var(--color-text-primary);
     font-size: var(--font-size-12);
     font-variant-numeric: tabular-nums;
-    overflow: hidden;
     padding: 0.0625rem 0.3125rem;
-    text-overflow: ellipsis;
   }
   .steady-rolls-caption > .steady-rolls-badge {
     flex: none;
@@ -1332,12 +1300,6 @@
     gap: 0.25rem;
     min-inline-size: 0;
     padding-inline-start: 0.5rem;
-    > :first-child {
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
   }
   :is(.steady-rolls-defences, .steady-rolls-marks) {
     align-items: center;
@@ -1397,19 +1359,11 @@
       }
       :is(.steady-rolls-segmented, .steady-rolls-bar) > .steady-rolls-mode:is([aria-label], [data-side]) { order: 1; }
       :is(.steady-rolls-segmented > .steady-rolls-mode:last-child, .steady-rolls-bar > [data-side="advantage"]) { order: 3; }
-      .steady-rolls-segmented > [aria-checked="false"] {
-        display: inline-flex;
-        visibility: hidden;
-      }
+      .steady-rolls-segmented > * { display: inline-flex; }
+      @media (hover: hover) { .steady-rolls-segmented > [aria-checked="false"] { visibility: hidden; } }
       .steady-rolls-target:is(:hover, [data-steady-rolls-hover], :has(:focus-visible)) & .steady-rolls-segmented > * {
         display: inline-flex;
         visibility: visible;
-      }
-      @media (hover: none) {
-        .steady-rolls-segmented > * {
-          display: inline-flex;
-          visibility: visible;
-        }
       }
     }
     .supplement { display: none; }
@@ -1745,16 +1699,35 @@
       }
     }
   }
-  /* :not(#sr-none) beats the bare buttons' reset. */
-  :is(.steady-rolls-pill, .steady-rolls-targets[data-steady-rolls-folded] > .steady-rolls-target)[data-steady-rolls-state=applied],
-  .steady-rolls-effect-pill[data-steady-rolls-state=applied]:not(#sr-none),
-  .steady-rolls-drawer .multiplier-button[aria-pressed="true"]:not(#sr-none) {
+  /*
+   * A toggle on, one rule for all (Material's selected chip): its outline gone, the tone's container,
+   * its content in the tone. :not(#sr-none) beats the bare buttons' reset.
+   */
+  :is(
+    .steady-rolls-mode:is(button):is([aria-pressed="true"], [aria-checked="true"]),
+    .steady-rolls-source:not(.off),
+    .steady-rolls-drawer .multiplier-button[aria-pressed="true"],
+    .steady-rolls-effect-pill[data-steady-rolls-state=applied],
+    :is(.steady-rolls-pill, .steady-rolls-targets[data-steady-rolls-folded] > .steady-rolls-target)[data-steady-rolls-state=applied]
+  ):not(#sr-none) {
+    --button-background-color: var(--sr-toggle-container);
+    --button-hover-background-color: var(--sr-toggle-container);
     --button-border-color: transparent;
     --button-hover-border-color: transparent;
-    background: var(--sr-toggle-container);
+    background-color: var(--sr-toggle-container);
     border-color: transparent;
     box-shadow: none;
     color: var(--sr-toggle-tone);
+  }
+  /* A toggle disabled, one rule for all (Material's): its content faint; off, the plain line; on, the text's colour at 12%. */
+  :is(.steady-rolls-mode:is(button), .steady-rolls-source, .steady-rolls-drawer .multiplier-button):is(:disabled, [aria-disabled="true"], span):not(#sr-none) {
+    border-color: var(--sr-line);
+    color: var(--sr-disabled-content);
+    &:is([aria-pressed="true"], [aria-checked="true"], .steady-rolls-source:not(.off)) {
+      --button-background-color: var(--sr-disabled-on);
+      background-color: var(--sr-disabled-on);
+      border-color: transparent;
+    }
   }
   :is(.steady-rolls-target, .steady-rolls-pill)[data-steady-rolls-state=nothing] {
     .steady-rolls-name { color: var(--sr-off); }
@@ -1783,12 +1756,6 @@
   .steady-rolls-save-roll > button > i { font-size: var(--sr-die-size); }
   :is(.steady-rolls-adds, .steady-rolls-save-roll) > button {
     flex-wrap: nowrap;
-    > .steady-rolls-for {
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
   }
   /* One control at a time on the avatar: the chevron on hover; Shift held, undo or the trash. */
   .steady-rolls-who > button {
@@ -1895,15 +1862,6 @@
       &[aria-pressed="true"] { border-radius: var(--sr-group-round); }
       > i { font-size: 1em; }
       &:not(:disabled):hover { color: var(--color-text-primary); }
-      &:disabled {
-        border-color: var(--sr-line);
-        color: var(--sr-disabled-content);
-        &[aria-pressed="true"]:not(#sr-none) {
-          background: var(--sr-disabled-on);
-          border-color: transparent;
-          color: var(--sr-disabled-content);
-        }
-      }
       &.steady-rolls-auto {
         flex: 1.75;
         gap: 0.25em;
@@ -1944,12 +1902,6 @@
     padding: 0 0.625em 0 0.375em;
     text-transform: none;
     > .steady-rolls-defence { font-size: var(--font-size-14); }
-    .steady-rolls-source-name {
-      min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
     &:is(.off, [data-steady-rolls-state=nothing]) {
       color: var(--sr-off);
       > .steady-rolls-defence { opacity: 0.4; }
@@ -1962,23 +1914,7 @@
       &.immunity { --icon-fill: var(--sr-paper); background: currentColor; }
     }
     &:has(> .steady-rolls-defence.vulnerability) { --sr-toggle-tone: var(--sr-bad); }
-    &:not(.off) {
-      --button-background-color: var(--sr-toggle-container);
-      --button-border-color: transparent;
-      background-color: var(--sr-toggle-container);
-      border-color: transparent;
-      color: var(--sr-toggle-tone);
-    }
-    &:is(:disabled, span) {
-      color: var(--sr-disabled-content);
-      > .steady-rolls-defence { opacity: 0.5; }
-      &:not(.off) {
-        --button-background-color: var(--sr-disabled-on);
-        background-color: var(--sr-disabled-on);
-        color: var(--sr-disabled-content);
-      }
-      &.off { border-color: var(--sr-line); }
-    }
+    &:is(:disabled, span) > .steady-rolls-defence { opacity: 0.5; }
   }
   :is(.steady-rolls-source, .steady-rolls-effect-pill)[data-steady-rolls-state=waiting] {
     border: 1px dashed var(--sr-line);
@@ -2004,10 +1940,6 @@
     flex: 1;
     font-family: var(--dnd5e-font-roboto-condensed);
     font-size: var(--font-size-12);
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     .steady-rolls-one-given > & { color: var(--sr-on); }
   }
   .steady-rolls-one-bar > .steady-rolls-one {
@@ -2083,9 +2015,6 @@
   }
   .steady-rolls-what {
     font-weight: 400;
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .steady-rolls-applied > button {
     --button-background-color: var(--sr-surface-raised);
@@ -2373,8 +2302,6 @@
   .dice-tooltip .dice-rolls li.roll.steady-rolls-undoing::after {
     animation: none;
   }
-  :is(.chat-log, .chat-popout) .message.compact .steady-rolls-bar[data-steady-rolls-switch] > :is(.steady-rolls-segmented, [data-side]) { animation: none; }
-  :is(.chat-log, .chat-popout) .message.compact .steady-rolls-bar[data-steady-rolls-resisted] > :is(.steady-rolls-segmented, [data-side]) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   :is(.chat-log, .chat-popout) .message:is(.compact, .steady-rolls-plain) * { transition: none !important; }
@@ -2385,7 +2312,7 @@
   :is(.chat-log, .chat-popout) .message.compact {
     .steady-rolls-mode:is([aria-pressed="true"], [aria-checked="true"]),
     .multiplier-button[aria-pressed="true"],
-    .steady-rolls-bar:has(> .resist[aria-pressed="true"]) .steady-rolls-resist-face { outline: 2px solid Highlight; }
+    .steady-rolls-resistible[data-steady-rolls-resist=on] .steady-rolls-resist-face { outline: 2px solid Highlight; }
     :is(.steady-rolls-effect, .steady-rolls-fx, .steady-rolls-pill, .steady-rolls-targets[data-steady-rolls-folded] > .steady-rolls-target)[data-steady-rolls-state=applied] { outline: 2px solid Highlight; }
     .steady-rolls-amount[data-steady-rolls-state=applied] { outline: 2px solid Highlight; } /* Not an underline: that says "set by hand". */
     :is(button, [role="button"]):hover { outline: 1px solid Highlight; }

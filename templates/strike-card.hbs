@@ -1,17 +1,7 @@
 {{!-- An attack after the first, as its own card: header, attack, its damage, its targets, next actions. --}}
 <div class="chat-card">
     {{> "dnd5e.card-header" }}
-    {{#if mastery}}
-    <p class="supplement">
-        <strong>{{ localize "DND5E.WEAPON.Mastery.Flavor" }}</strong>
-        {{#if mastery.reference}}
-        <a class="content-link" draggable="true" data-link data-uuid="{{ mastery.reference }}"
-           data-tooltip="{{ mastery.label }}">{{ mastery.label }}</a>
-        {{else}}
-        {{ mastery.label }}
-        {{/if}}
-    </p>
-    {{/if}}
+    {{> "modules/steady-rolls/templates/mastery.hbs" }}
 </div>
 
 {{#each rolls}}

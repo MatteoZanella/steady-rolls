@@ -163,6 +163,16 @@ export function actorOf(key) {
 /** Per-message state kept across redraws (an open drawer, choices), gone with the message. */
 const memos = new WeakMap();
 
+/** The newest message of `speaker`'s token (or actor) that `matches`, but `except`. */
+export function newestOf({ actor, token }, matches, except = null) {
+  const messages = game.messages.contents;
+  for ( let i = messages.length - 1; i >= 0; i-- ) {
+    const m = messages[i];
+    if ( (m !== except) && (m.speaker.actor === actor) && (m.speaker.token === token) && matches(m) ) return m;
+  }
+  return null;
+}
+
 /** A message's memo object; each module keeps its own fields in it. */
 export function memoOf(message) {
   let memo = memos.get(message);

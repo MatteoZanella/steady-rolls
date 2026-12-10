@@ -137,8 +137,18 @@ describe("rebuildKind", () => {
     expect(rebuildKind(new Message({ type: "attack", rolls: [roll] }))).toBe("d20");
     expect(rebuildKind(new Message({ type: "save", rolls: [roll], system: { outcome: "success" } }))).toBeNull();
     expect(rebuildKind(new Message({ type: "save", rolls: [roll], system: { type: "death" } }))).toBeNull();
-    const initiative = new Message({ type: "check", rolls: [roll], flags: { core: { initiativeRoll: true } } });
-    expect(rebuildKind(initiative)).toBeNull();
+    // Initiative: its token's newest, while the tracker still holds its total.
+    const initiative = () => game.messages.add(new Message({ type: "check", rolls: [roll], speaker: { token: "t1" }, flags: { core: { initiativeRoll: true } } }));
+    const first = initiative();
+    const combatant = { tokenId: "t1", initiative: roll.total, getInitiativeGroupingKey: () => "goblin" };
+    game.combats = [{ combatants: [combatant] }];
+    dnd5e.settings = {};
+    expect(rebuildKind(first)).toBe("d20");
+    const second = initiative();
+    expect([rebuildKind(first), rebuildKind(second)]).toEqual([null, "d20"]);
+    combatant.initiative = roll.total + 1;
+    expect(rebuildKind(second)).toBeNull();
+    delete game.combats;
     expect(rebuildKind(new Message({ type: "attack", rolls: [] }))).toBeNull();
     expect(rebuildKind(new Message({ type: "base", rolls: [roll] }))).toBeNull();
   });

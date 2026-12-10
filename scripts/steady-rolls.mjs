@@ -20,7 +20,9 @@ import { MODULE_ID, TEMPLATES, element, glyph, named, summariesOn } from "./comm
 import { lookOf, reshape } from "./morph.mjs";
 import { markLanded, markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
 import { labelBreakdowns, onPostBuildD20, onPreRollInitiative } from "./labels.mjs";
-import { collapseHitDice, decorateRolls, onPostRollDeathSave, onRollDeathSave } from "./modes.mjs";
+import { collapseHitDice, decorateRolls } from "./modes.mjs";
+import { onDeathSave, onPostRollDeathSave, onRollDeathSave } from "./death.mjs";
+import { onDeleteCombat, onDeleteCombatant, onInitiativeRoll, onUpdateCombatant } from "./initiative.mjs";
 import { SAVE_ROLLS_QUERY, onPostBuildRoll, onPostDamageRollConfiguration, onSaveRollsQuery } from "./rebuild.mjs";
 import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } from "./rerolls.mjs";
 import { onPreApplyDamage } from "./applied.mjs";
@@ -268,7 +270,7 @@ Hooks.once("init", () => {
     return new Handlebars.SafeString(glyph(name, { className, label: hash.label ?? null }).outerHTML);
   });
   foundry.applications.handlebars.loadTemplates([
-    `${TEMPLATES}/caption.hbs`, `${TEMPLATES}/damage-summary.hbs`, `${TEMPLATES}/pending-roll.hbs`, `${TEMPLATES}/roll-call.hbs`, `${TEMPLATES}/tag.hbs`, `${TEMPLATES}/types.hbs`,
+    `${TEMPLATES}/caption.hbs`, `${TEMPLATES}/damage-summary.hbs`, `${TEMPLATES}/mastery.hbs`, `${TEMPLATES}/pending-roll.hbs`, `${TEMPLATES}/roll-call.hbs`, `${TEMPLATES}/tag.hbs`, `${TEMPLATES}/types.hbs`,
     `${TEMPLATES}/target-rows.hbs`
   ]);
   // First: a hit die joining its card is not created at all.
@@ -309,6 +311,13 @@ Hooks.once("init", () => {
   Hooks.on("dnd5e.rollAttackV2", onRollAttack);
   Hooks.on("dnd5e.rollDeathSaveV2", onRollDeathSave);
   Hooks.on("dnd5e.postRollDeathSave", onPostRollDeathSave);
+  Hooks.on("createChatMessage", onDeathSave);
+  Hooks.on("deleteChatMessage", onDeathSave);
+  Hooks.on("createChatMessage", onInitiativeRoll);
+  Hooks.on("deleteChatMessage", onInitiativeRoll);
+  Hooks.on("updateCombatant", onUpdateCombatant);
+  Hooks.on("deleteCombatant", onDeleteCombatant);
+  Hooks.on("deleteCombat", onDeleteCombat);
   Hooks.on("dnd5e.preRollV2", onPreRoll);
   Hooks.on("dnd5e.preUseActivity", onPreUseActivity);
   Hooks.on("dnd5e.postUseActivity", onPostUseActivity);
