@@ -67,8 +67,8 @@
         }
       },
       "Rerolls": {
-        "Name": "Rerolls",
-        "Hint": "Who can reroll a single die from a roll's breakdown.",
+        "Name": "Change rolls",
+        "Hint": "Who can reroll a die or add a bonus in a roll's breakdown.",
         "Off": "No one",
         "GM": "GM only",
         "Owner": "GM and the roll's owner"
@@ -78,13 +78,18 @@
         "Hint": "Players see when a creature they don't own used Legendary Resistance on a save: a dragon in place of its total. Off, they see only that it succeeded."
       }
     },
+    "Bonus": {
+      "Add": "Add a bonus",
+      "Placeholder": "+1d4",
+      "Hint": "A number or dice: +2, -1d4",
+      "Remove": "Remove {bonus}",
+      "Invalid": "A bonus is a number or dice: +2, -1d4."
+    },
     "Reroll": {
       "Title": "Reroll",
       "Action": "Reroll this die",
       "GoBack": "Go back to {value}",
       "Card": "{user} rerolled a d{faces} ({label}): {old} → {new}",
-      "Done": "d{faces} rerolled",
-      "Undone": "d{faces} reroll undone",
       "Undo": "Undo the reroll",
       "CannotUndo": "This reroll can't be undone: the die has changed since, or the roll can't be changed now."
     },
@@ -100,14 +105,14 @@
       "Undo": "Undo on {name}: {what}"
     },
     "Apply": {
-      "One": "Apply to {name}",
-      "Many": "Apply to {count}",
+      "To": "Apply to {names}",
+      "Gives": "Apply {what} to {names}",
       "NoEffects": "Steady Rolls can't give effects with this dnd5e version: give them from dnd5e's own effects tray.",
       "Auto": "Auto",
       "Changed": "Given {given}, now {amount}",
       "Damage": "damage",
       "Healing": "healing",
-      "Done": "Applied to {count}",
+      "Done": "Applied to {names}",
       "UndoAll": "Undo all",
       "Undo": "Undo",
       "Failed": "Couldn't apply to {name}"
@@ -188,9 +193,9 @@
       "Waiting": "Waiting for {name} to roll"
     },
     "Title": {
-      "check": "{ability} check",
-      "save": "{ability} save",
-      "death": "Death save",
+      "check": "Check",
+      "save": "Save",
+      "death": "Death",
       "hitDie": "Hit dice"
     },
     "Defence": {

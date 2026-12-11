@@ -310,21 +310,39 @@ function frame(message, button, root, summary, index) {
       text = flavor?.textContent.trim() || message.flavor || "";
       flavor?.remove();
     }
-    const parts = titleOf(message) ?? (text ? [text] : null);
+    const parts = titleOf(message, { dc: false }) ?? (text ? [text] : null);
     if ( parts ) row.prepend(caption(message, parts, text));
   }
-  const pips = summary ? null : deathPips(message);
+  const dc = dcOf(message);
+  if ( (dc !== null) && !bar.querySelector(":scope > .steady-rolls-dc") ) bar.append(dcBadge(dc));
+  const pips = summary ? null : deathPips(message, root);
   if ( pips ) button.before(pips);
 }
 
 /**
- * A roll's caption title and detail ("Dex", "Acrobatics · DC 15"); null to fall back on the flavor.
+ * A roll's caption title and detail ("Check", "Dexterity (Acrobatics) · DC 15"); null to fall back on the flavor.
  * @returns {[string, string?]|null}
  */
-export function titleOf(message) {
+export function titleOf(message, { dc = true } = {}) {
   if ( message.type === "hitDie" ) return hitDiceTitle(message.rolls ?? []);
+  return titleFrom(message.type, message.system ?? {}, dc ? dcOf(message) : null);
+}
+
+/** A check's or save's DC, where this user may see it; else null. */
+function dcOf(message) {
+  if ( !["check", "save"].includes(message.type) ) return null;
   const target = message.rolls?.[0]?.options?.target;
-  return titleFrom(message.type, message.system ?? {}, seesChallenge(message) ? target : null);
+  return (Number.isFinite(target) && seesChallenge(message)) ? target : null;
+}
+
+/**
+ * A card's DC, in the empty start of its d20 row, across from the die (as roll-call.hbs draws it on a roll to
+ * make): a badge, it only tells. A save list keeps its DC in its caption.
+ */
+export function dcBadge(dc) {
+  const badge = element("span", "steady-rolls-badge steady-rolls-dc");
+  badge.append(element("span", "label", { textContent: localize("DND5E.AbbreviationDC") }), " ", element("span", "value", { textContent: String(dc) }));
+  return badge;
 }
 
 /** "Hit dice" with what was rolled ("2d10 + 1d8"). */
@@ -382,30 +400,39 @@ export function collapseHitDice(message, root, summary = null) {
 }
 
 /**
- * titleOf for a d20 test not necessarily rolled yet (a prompt's button, a save in a list).
+ * titleOf for a d20 test not necessarily rolled yet (a prompt's button, a save in a list): every
+ * caption reads "Title · Type · DC X" ("Check", "Strength (Athletics)", "DC 15").
  * @param {"check"|"save"} kind
  * @param {object} system  Its ability, skill, tool and type ("death", "concentration", "initiative").
  * @param {number|null} dc  The DC this user may see.
  * @returns {[string, string?]|null}
  */
 export function titleFrom(kind, system, dc = null) {
-  const { skills } = CONFIG.DND5E;
   const shown = Number.isFinite(dc) ? `${localize("DND5E.AbbreviationDC")} ${dc}` : null;
-  const titled = (name, detail = null) => [name, [detail, shown].filter(Boolean).join(" · ") || null];
+  const type = typeFrom(kind, system);
+  if ( !type ) return null;
+  const title = (system.type === "initiative") ? localize("DND5E.Initiative") : localize(`STEADY_ROLLS.Title.${kind}`);
+  return [title, [type, shown].filter(Boolean).join(" · ")];
+}
+
+/**
+ * What a d20 test is of: its ability in full, with what it is for: "Strength", "Dexterity (Acrobatics)" (a caption
+ * too long for its line shortens them: steady-rolls.mjs fitAbilities),
+ * "Death", "Concentration".
+ * @returns {string|null}
+ */
+export function typeFrom(kind, system) {
   if ( kind === "save" ) {
-    if ( system.type === "death" ) return titled(localize("STEADY_ROLLS.Title.death"));
-    if ( system.type === "concentration" ) return titled(localize("DND5E.Concentration"));
+    if ( system.type === "death" ) return localize("STEADY_ROLLS.Title.death");
+    if ( system.type === "concentration" ) return localize("DND5E.Concentration");
   }
-  const ability = abbreviation(system.ability);
-  if ( !ability || !["check", "save"].includes(kind) ) return null;
+  const label = CONFIG.DND5E.abilities[system.ability]?.label;
+  if ( !label || !["check", "save"].includes(kind) ) return null;
+  const ability = localize(label);
   const detail = (kind === "save") ? null
-    : system.skill ? skills[system.skill]?.label
-    : system.tool ? dnd5e.documents.Trait.keyLabel(system.tool, { trait: "tool" })
-    : (system.type === "initiative") ? localize("DND5E.Initiative") : null;
-  if ( detail ) return titled(ability, detail);
-  // Saves use the full name: "Con save" reads as a word.
-  const named = (kind === "save") ? (localize(CONFIG.DND5E.abilities[system.ability]?.label ?? "") || ability) : ability;
-  return titled(format(`STEADY_ROLLS.Title.${kind}`, { ability: named }));
+    : system.skill ? CONFIG.DND5E.skills[system.skill]?.label
+    : system.tool ? dnd5e.documents.Trait.keyLabel(system.tool, { trait: "tool" }) : null;
+  return detail ? `${ability} (${detail})` : ability;
 }
 
 /** Caption icons by message type; the attack's is set by strikes.mjs. */
@@ -427,12 +454,10 @@ export function abbreviation(key) {
   return label ? localize(label).capitalize() : null;
 }
 
-/** A roll's caption; its icon's tooltip gives the full names. */
+/** A roll's caption; its icon's tooltip reads it whole. */
 function caption(message, [name, detail], text) {
   const p = element("p", "steady-rolls-caption");
-  const ability = CONFIG.DND5E.abilities[message.system?.ability]?.label;
-  const full = text || [name.replace(abbreviation(message.system?.ability) ?? "", ability ?? ""), detail]
-    .filter(Boolean).join(" · ");
+  const full = text || [name, detail].filter(Boolean).join(" · ");
   const icon = CAPTION_ICONS[message.type];
   if ( icon ) {
     p.append(glyph(icon, { label: full }));
@@ -446,15 +471,37 @@ function caption(message, [name, detail], text) {
 /*  Death saves                                 */
 /* -------------------------------------------- */
 
-/** A death save's tally as pips; hidden while the dice roll, as it would tell the result. */
-function deathPips(message) {
+/**
+ * A death save's tally as pips. While the dice roll they show the tally the roll will change (as this client last
+ * drew it, else the counts before the save), so they don't tell the result; when the dice land, a pip that changed
+ * fills or drains, once: the memo holds the drawn tally, so a second redraw of the same change plays nothing. A save
+ * just made animates from the counts before it.
+ */
+function deathPips(message, root) {
   const tally = message.getFlag(MODULE_ID, "death");
-  if ( !tally || isRolling(message) ) return null;
+  if ( !tally ) return null;
+  const memo = memoOf(message);
+  const before = message.getFlag(MODULE_ID, "before");
+  const fresh = (Date.now() - (message.timestamp ?? 0)) < 10_000;
+  const was = memo.drawnTally ?? (fresh ? before : null);
+  const shown = isRolling(message) ? (was ?? before) : tally;
+  if ( !shown ) return null;
+  memo.drawnTally = { success: shown.success, failure: shown.failure };
+  const changed = was && ((was.success !== shown.success) || (was.failure !== shown.failure));
   const count = (kind, n) => format(`STEADY_ROLLS.Death.${kind}.${game.i18n.pluralRules.select(n)}`, { count: n });
   const pips = element("span", "steady-rolls-pips", { role: "img" });
-  pips.ariaLabel = `${count("Success", tally.success)}, ${count("Failure", tally.failure)}`;
-  pips.innerHTML = ["success", "failure"].map(kind => [0, 1, 2]
-    .map(i => `<span${(i < tally[kind]) ? ` class="${kind}"` : ""}></span>`).join("")).join("");
+  pips.ariaLabel = `${count("Success", shown.success)}, ${count("Failure", shown.failure)}`;
+  for ( const kind of ["success", "failure"] ) {
+    for ( let i = 0; i < 3; i++ ) {
+      const [on, had] = [i < shown[kind], changed && (i < was[kind])];
+      const pip = element("span", on ? kind : "");
+      if ( changed && on && !had ) pip.classList.add("steady-rolls-filling");
+      else if ( changed && !on && had ) pip.classList.add("steady-rolls-draining", `steady-rolls-was-${kind}`);
+      pips.append(pip);
+    }
+  }
+  // What the change did to the creature (dnd5e's deltas) fades in with it.
+  if ( changed ) root.querySelector(".deltas")?.classList.add("steady-rolls-faded-in");
   return pips;
 }
 
@@ -487,7 +534,7 @@ function modeButton(icon, label, pressed, onClick) {
  * Replace one roll of a message; an attack's damage follows its new critical.
  * @param {ChatMessage5e} message
  * @param {number} index
- * @param {"advantage"|"reroll"|"undo"} cause  For other modules (see changeRolls).
+ * @param {"advantage"|"reroll"|"undo"|"bonus"|"unbonus"} cause  For other modules (see changeRolls).
  * @param {(old: Roll) => Promise<{ roll: Roll, dice: Die[] }|null>} build
  * @param {(rolls: Roll[]) => object} [changes]  Other changes to save with the new rolls.
  * @returns {Promise<{ old: Roll, roll: Roll }|null>}

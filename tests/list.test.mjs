@@ -140,8 +140,9 @@ describe("a card's target list", () => {
     expect(row(missed, "").closest("[data-key]").dataset.steadyRollsState).toBe("nothing"); // A no-op: never gold.
     expect(row(hit, "").closest("[data-key]").dataset.steadyRollsState).toBe("apply");
     expect(cell(tough).querySelector("button").dataset.tooltip).toContain("STEADY_ROLLS.Amount.LeaveOut");
-    expect(apply().textContent).toContain("STEADY_ROLLS.Apply.Many");
-    expect(apply().textContent).toContain("STEADY_ROLLS.Apply.Damage");
+    expect(apply().textContent).toContain("STEADY_ROLLS.Apply.To"); // Whom, not what.
+    expect(apply().textContent).not.toContain("STEADY_ROLLS.Apply.Damage");
+    expect(apply().ariaLabel).toContain("STEADY_ROLLS.Apply.Damage");
     apply().click();
     await new Promise(resolve => setTimeout(resolve));
     expect(hit.actor.applyDamage).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ isDelta: true, origin: damage, multiplier: 1 }));
@@ -295,7 +296,7 @@ describe("a card's target list", () => {
     record(damage, given, [{ amount: 28, hp: { value: -28 } }]);
     (await import("../scripts/list.mjs")).showAmounts(host, html);
     const [apply, undo] = html.querySelectorAll(".steady-rolls-apply > button");
-    expect(apply.textContent).toContain("STEADY_ROLLS.Apply.One");
+    expect(apply.textContent).toContain("STEADY_ROLLS.Apply.To");
     expect(undo.matches(".steady-rolls-undo-all")).toBe(true);
     expect(undo.ariaLabel).toContain("STEADY_ROLLS.Apply.UndoAll");
     expect(html.querySelector(".steady-rolls-applied")).toBeNull(); // Not all given: no Undo all line.
@@ -453,7 +454,7 @@ describe("a card's target list", () => {
     const mine = token("mine");
     const { apply } = await card({ tokens: [mine], effects: [SLOWED], visible: false, playerEffects: true });
     expect(apply().disabled).toBe(false);
-    expect(apply().textContent).toContain("Slowed");
+    expect(apply().ariaLabel).toContain("Slowed");
   });
 
   it("shows an observer what a target takes, without acting on it", async () => {

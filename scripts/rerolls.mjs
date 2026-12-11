@@ -4,7 +4,7 @@
  */
 import { MODULE_ID, TEMPLATES, attempt, element, labelled } from "./common.mjs";
 import { diceLanded } from "./dice.mjs";
-import { replaceRoll } from "./modes.mjs";
+import { replaceRoll, titleFrom, titleOf } from "./modes.mjs";
 import { redraw } from "./redraw.mjs";
 import { buildSame, canChange, dieOf, evaluateWith, locateResults, rebuildKind, resultAt } from "./rebuild.mjs";
 
@@ -27,8 +27,8 @@ function fromReroll(roll, id) {
   return history.slice(at).filter(e => (e.key === key) && (e.index === index));
 }
 
-/** Whether this user can reroll or undo now, per canChange and the "Rerolls" setting. */
-function canReroll(message) {
+/** Whether this user can change a roll's dice now (reroll, undo, add a bonus), per canChange and the "Change rolls" setting. */
+export function canReroll(message) {
   const who = game.settings.get(MODULE_ID, "rerolls");
   if ( (who === "off") || !rebuildKind(message) || !canChange(message) ) return false;
   return game.user.isGM || (who === "owner");
@@ -39,8 +39,9 @@ function canReroll(message) {
 /* -------------------------------------------- */
 
 /**
- * dnd5e.renderChatMessage: show replaced values crossed out (click to go back) and make
- * rerollable dice buttons. Values are wrapped so the die can turn under them.
+ * dnd5e.renderChatMessage: show replaced values before the die that replaced them, faded as no longer counted
+ * (click to go back), and make rerollable dice buttons. Values are wrapped so the die can turn under them.
+ * locateResults skips the replaced values by their class.
  */
 export function decorateRerolls(message, root, summary = null) {
   const allowed = canReroll(message);
@@ -117,17 +118,22 @@ async function reroll(message, rollIndex, key, index) {
   });
   if ( !done ) return;
   await diceLanded(message);
-  const system = {
-    message: message.id, roll: rollIndex, reroll: entry.id,
-    faces: dieOf(done.old, key).faces, label: rollLabel(message), before: entry.old, after: entry.new
+  const step = {
+    roll: rollIndex, reroll: entry.id, key, index, faces: dieOf(done.old, key).faces, before: entry.old, after: entry.new
   };
+  // The newest message is this roll's card, and this user may change it: the step joins it.
+  const last = game.messages.contents.at(-1);
+  if ( (last?.type === REROLL_TYPE) && (last.system.message === message.id) && last.canUserModify(game.user, "update") ) {
+    await last.update({ "system.steps": [...stepsOf(last.system), step] });
+    return;
+  }
   // The content is shown only if the module is disabled.
   const content = game.i18n.format("STEADY_ROLLS.Reroll.Card", {
-    user: game.user.name, faces: system.faces, label: system.label, old: entry.old, new: entry.new
+    user: game.user.name, faces: step.faces, label: rollLabel(message), old: entry.old, new: entry.new
   });
   // The roll's speaker, not getSpeaker(), which would take a controlled token first.
   await ChatMessage.implementation.create({
-    type: REROLL_TYPE, system, content, whisper: message.whisper, blind: message.blind,
+    type: REROLL_TYPE, system: { message: message.id, steps: [step] }, content, whisper: message.whisper, blind: message.blind,
     speaker: { ...message.speaker }
   });
 }
@@ -158,17 +164,71 @@ async function undo(message, rollIndex, id) {
 /*  Info card                                   */
 /* -------------------------------------------- */
 
-function rollLabel(message) {
-  return message.getAssociatedItem?.()?.name ?? message.flavor ?? "";
+/**
+ * A reroll card's caption: the rerolled roll's own ("Save · DEX", "Check · STR (Athletics)", "Attack · Javelin");
+ * its icon says it is a reroll.
+ * @returns {[string, string?]}
+ */
+function rollTitle(message) {
+  const system = message.system ?? {};
+  if ( ["check", "save"].includes(message.type) ) {
+    const title = titleFrom(message.type, system);
+    if ( title ) return title;
+  }
+  if ( message.type === "hitDie" ) return titleOf(message);
+  const item = message.getAssociatedItem?.()?.name ?? null;
+  const healing = message.rolls?.[0]?.options?.type in (CONFIG.DND5E.healingTypes ?? {});
+  const kind = { attack: "DND5E.Attack", damage: healing ? "DND5E.Healing" : "DND5E.Damage" }[message.type];
+  if ( kind ) return [game.i18n.localize(kind), item];
+  return [item ?? message.flavor ?? game.i18n.localize("STEADY_ROLLS.Reroll.Title")];
 }
 
-/** A die drawn with the classes Foundry's breakdowns use. */
-function dieChip(faces, value, crossed) {
+/** The same in one line ("Save · DEX"), for the card's plain content and its icon's tooltip. */
+function rollLabel(message) {
+  return rollTitle(message).filter(Boolean).join(" · ");
+}
+
+/** A card's steps, oldest first; a card from before chains holds one in its own fields. */
+function stepsOf(system) {
+  if ( system.steps?.length ) return system.steps;
+  if ( !system.reroll ) return [];
+  const { roll, reroll, faces, before, after } = system;
+  return [{ roll, reroll, faces, before, after }];
+}
+
+/** A die drawn with the classes Foundry's breakdowns use; a value no longer counted is drawn as disabled. */
+function dieChip(faces, value, replaced) {
   const classes = ["roll", "die", `d${DIE_IMAGES.has(faces) ? faces : 6}`];
-  if ( crossed ) classes.push("steady-rolls-rerolled");
+  if ( replaced ) classes.push("steady-rolls-rerolled");
   else if ( value === 1 ) classes.push("min");
   else if ( value === faces ) classes.push("max");
   return { classes: classes.join(" "), value };
+}
+
+/**
+ * A card's steps as chains, one per die: its first value, then each reroll's, left to right as in the breakdown.
+ * Only the value the die shows now is drawn as counted; Undo takes back the chain's latest step still on the roll.
+ */
+function chainsOf(steps, message) {
+  const chains = new Map();
+  for ( const step of steps ) {
+    const id = `${step.roll}|${step.key ?? ""}|${step.index ?? ""}`;
+    if ( !chains.has(id) ) chains.set(id, []);
+    chains.get(id).push(step);
+  }
+  return [...chains.values()].map(chain => {
+    const roll = message?.rolls[chain[0].roll];
+    const live = new Set(rerollsOf(roll).map(e => e.id));
+    const kept = chain.filter(step => live.has(step.reroll));
+    const values = [chain[0].before, ...chain.map(step => step.after)];
+    // The value shown now: the latest step kept, else the first value.
+    const at = kept.length ? (chain.lastIndexOf(kept.at(-1)) + 1) : 0;
+    const faces = chain[0].faces;
+    return {
+      dice: values.map((value, i) => dieChip(faces, value, i !== at)),
+      undo: (kept.length && message && canReroll(message)) ? { roll: chain[0].roll, reroll: kept.at(-1).reroll } : null
+    };
+  });
 }
 
 /**
@@ -177,7 +237,7 @@ function dieChip(faces, value, crossed) {
  */
 export function rerollCardModel() {
   const { ChatMessageDataModel } = dnd5e.dataModels.abstract;
-  const { NumberField, StringField } = foundry.data.fields;
+  const { ArrayField, NumberField, SchemaField, StringField } = foundry.data.fields;
   return class RerollCardData extends ChatMessageDataModel {
     static metadata = Object.freeze(foundry.utils.mergeObject(super.metadata, {
       actions: { undo: RerollCardData.#undo },
@@ -188,8 +248,19 @@ export function rerollCardModel() {
     static defineSchema() {
       return {
         message: new StringField({ required: true, blank: false }),
-        roll: new NumberField({ required: true, integer: true, min: 0 }),
-        reroll: new StringField({ required: true, blank: false }),
+        // The rerolls of one roll's dice made one after another; a new card starts when another message comes between.
+        steps: new ArrayField(new SchemaField({
+          roll: new NumberField({ integer: true, min: 0 }),
+          reroll: new StringField(),
+          key: new StringField(),
+          index: new NumberField({ integer: true, min: 0 }),
+          faces: new NumberField({ integer: true, positive: true }),
+          before: new NumberField(),
+          after: new NumberField()
+        })),
+        // A card from before chains: one reroll.
+        roll: new NumberField({ integer: true, min: 0 }),
+        reroll: new StringField(),
         faces: new NumberField({ integer: true, positive: true }),
         label: new StringField(),
         before: new NumberField(),
@@ -197,30 +268,19 @@ export function rerollCardModel() {
       };
     }
 
-    /** The rerolled message and roll, if still there. */
+    /** The rerolled message, if still there. */
     get target() {
-      const message = game.messages.get(this.message);
-      return { message, roll: message?.rolls[this.roll] };
+      return game.messages.get(this.message) ?? null;
     }
 
-    /**
-     * Undone once the roll no longer has the reroll: then the new value is the one crossed out.
-     * @inheritDoc
-     */
+    /** @inheritDoc */
     async _prepareContext(options) {
-      const { message, roll } = this.target;
-      const undone = !!message && !rerollsOf(roll).some(e => e.id === this.reroll);
-      const note = game.i18n.format(`STEADY_ROLLS.Reroll.${undone ? "Undone" : "Done"}`, { faces: this.faces });
-      const text = game.i18n.localize("STEADY_ROLLS.Reroll.Title");
-      const context = this.label || null;
+      const message = this.target;
+      const reroll = game.i18n.localize("STEADY_ROLLS.Reroll.Title");
+      const [text, context = null] = message ? rollTitle(message) : [this.label || reroll];
       return {
-        undone,
-        label: this.label,
-        note,
-        caption: { icon: "fa-rotate", text, context, label: [text, context, note].filter(Boolean).join(" · ") },
-        before: dieChip(this.faces, this.before, !undone),
-        after: dieChip(this.faces, this.after, undone),
-        undoable: !undone && !!roll && canReroll(message)
+        caption: { icon: "fa-rotate", text, context, label: [reroll, text, context].filter(Boolean).join(" · ") },
+        chains: chainsOf(stepsOf(this), message)
       };
     }
 
@@ -236,10 +296,10 @@ export function rerollCardModel() {
     }
 
     static async #undo(event, button) {
-      const { message } = this.target;
+      const message = this.target;
       if ( !message ) return;
       button.disabled = true;
-      await attempt("undo the reroll", () => undo(message, this.roll, this.reroll));
+      await attempt("undo the reroll", () => undo(message, Number(button.dataset.roll), button.dataset.reroll));
       button.disabled = false;
     }
   };

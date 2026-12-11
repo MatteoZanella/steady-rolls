@@ -3,7 +3,7 @@
  * in the formula, so dialogs and other modules see it untouched.
  */
 import { MODULE_ID, element, icon, localize, typeStyle } from "./common.mjs";
-import { breakdownsOf } from "./rebuild.mjs";
+import { bonusesOf, breakdownsOf } from "./rebuild.mjs";
 
 const PLAIN_NUMBER = /^\s*[+-]?\d+\s*$/;
 const SINGLE_TERM = /^\s*[+-]?[\w@.]+\s*$/;
@@ -201,27 +201,34 @@ function typeIcon(img) {
 const modifierValue = text => Number(String(text).trim().replace(/^[−–]/, "-"));
 
 /**
- * Group two or more modifier badges with their sum. Not a .tooltip-part: other modules count
- * those (rebuild.mjs, dice.mjs).
+ * Group two or more modifier badges with their sum (or any, with `always`: bonuses.mjs adds its chips to the
+ * group). Not a .tooltip-part: other modules count those (rebuild.mjs, dice.mjs).
+ * @returns {HTMLElement|null}  The group.
  */
-function totalModifiers(breakdown) {
+export function totalModifiers(breakdown, always = false) {
   const tooltip = breakdown.querySelector(".dice-tooltip") ?? breakdown;
-  if ( tooltip.querySelector(":scope > .steady-rolls-modifiers") ) return;
+  const grouped = tooltip.querySelector(":scope > .steady-rolls-modifiers");
+  if ( grouped ) return grouped;
   const badges = [...tooltip.querySelectorAll(":scope > .constant-term")];
   const values = badges.map(b => modifierValue(b.querySelector(".total .value")?.textContent));
-  if ( (values.length < 2) || values.some(Number.isNaN) ) return;
-  const sum = values.reduce((a, b) => a + b, 0);
+  if ( (!always && (values.length < 2)) || values.some(Number.isNaN) ) return null;
   const group = element("div", "steady-rolls-modifiers");
-  badges[0].before(group);
+  if ( badges.length ) badges[0].before(group);
+  else tooltip.append(group);
   const list = element("div", "steady-rolls-badges");
   list.append(...badges);
   const total = element("div", "total steady-rolls-sum");
   total.dataset.tooltip = total.ariaLabel = localize("STEADY_ROLLS.Modifiers");
-  // Same markup as dnd5e's formatModifier.
+  group.append(list, total);
+  setModifierSum(group, values.reduce((a, b) => a + b, 0));
+  return group;
+}
+
+/** Write a modifiers group's sum, as dnd5e's formatModifier does. */
+export function setModifierSum(group, sum) {
   const value = element("span", "value");
   value.append(element("span", "sign", { textContent: (sum < 0) ? "-" : "+" }), String(Math.abs(sum)));
-  total.append(value);
-  group.append(list, total);
+  group.querySelector(":scope > .steady-rolls-sum")?.replaceChildren(value);
 }
 
 /**
@@ -237,10 +244,14 @@ export function labelBreakdowns(message, root, summary = null) {
     img.replaceWith(typeIcon(img));
   }
   message.rolls.forEach((roll, i) => {
-    const labels = roll.options?.[MODULE_ID]?.labels;
+    const own = roll.options?.[MODULE_ID]?.labels;
+    const bonuses = bonusesOf(roll);
     const breakdown = breakdowns[i];
-    if ( !labels?.length || !breakdown ) return;
+    if ( !breakdown || !(own?.length || (bonuses.length && roll.validD20Roll)) ) return;
     const terms = roll.terms.filter(t => !(t instanceof OperatorTerm));
+    // A bonus added after the roll is its last terms (rebuild.mjs), named as its adder named it.
+    const base = own ?? Array(Math.max(terms.length - 1 - bonuses.length, 0)).fill(null);
+    const labels = [...base, ...bonuses.map(() => localize("DND5E.Bonus"))];
     if ( terms.length !== labels.length + 1 ) return; // The d20, then one term per part.
     const labelOf = new Map(terms.slice(1).map((t, k) => [t, labels[k]]));
     const write = (el, label) => { if ( el && label ) el.textContent = label; };
@@ -251,5 +262,5 @@ export function labelBreakdowns(message, root, summary = null) {
     if ( constantRows.length !== constants.length ) return;
     constants.forEach((t, k) => write(constantRows[k].querySelector(".flavor"), labelOf.get(t)));
   });
-  breakdowns.forEach(totalModifiers);
+  breakdowns.forEach(breakdown => totalModifiers(breakdown));
 }

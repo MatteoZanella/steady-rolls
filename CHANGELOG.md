@@ -15,7 +15,8 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Compact roll boxes with inline breakdowns, for every roll.
 - Advantage, disadvantage and critical switchable after the roll, death saves and initiative included.
 - Hit dice within 30 seconds join one card.
-- Death save tally on the card.
+- Death save tally on the card; its dots animate as they change.
+- **Bonuses after the roll**: "+" in a roll's breakdown adds a number or dice (after a d20's modifiers, or to one damage type's line), kept through advantage, critical and rerolls; each shows as a chip that removes it.
 
 ### Changed
 
@@ -23,6 +24,15 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - New look, light and dark.
 - Damage given is recorded on the target: players apply and undo without a GM.
 - Fewer redraws: less stutter.
+- Apply names whom it applies to; what it applies is in its tooltip.
+- A damage roll's die sits at the end, where its total lands.
+- A rerolled die keeps its old values beside it, greyed out; pointing at one goes back to it.
+- Reroll cards: one line per die, its values left to right; rerolling the same roll again grows the newest card.
+- Captions read "Title · Type": "Check · Strength (Athletics)", "Save · Death", "Initiative · Dexterity", abilities shortened ("Dex") only when the line is too short; a card's DC sits at the start of its roll row (a save list keeps it in its caption); a reroll card takes its roll's caption, marked by its icon.
+- Hovering Apply or Undo all highlights the targets it acts on, in the list and on the canvas.
+- A roll still to make keeps its size when rolled; its damage types glide to their place.
+- Every roll number that changes pops in, whatever changed it: dice landing, a bonus, a switch, a reroll.
+- The "Rerolls" setting is now "Change rolls": it covers bonuses too.
 
 ### Removed
 
@@ -36,7 +46,7 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Effect bonus names in breakdowns.
 - Neutral casters' area targeting.
 - Cover changes update past attacks.
-- Dice So Nice: stuck hidden rolls, double throws.
+- Dice So Nice: stuck hidden rolls, double throws; reloading while the dice roll no longer leaves them rolling.
 - Double-clicked attacks numbered apart.
 - Macros skipping the dialog keep skipping it.
 - Card summaries off: dnd5e's trays kept.

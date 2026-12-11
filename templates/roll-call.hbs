@@ -1,11 +1,13 @@
 {{!-- A roll still to make, as the box it will become; for who can't make it, waiting. `later`: not the primary.
-    Context: { kind ("attack", "check", "save": a d20 box), caption, tag, types, text, die, label, action, index, dataset, waiting, later }. --}}
+    Context: { kind ("attack", "check", "save": a d20 box), caption, tag, types, text, die, label, action, index, dataset, waiting, later,
+    dc (a d20's DC, at the start of its row, as modes.mjs dcBadge) }. --}}
 <section class="icon-row steady-rolls-roll steady-rolls-todo" {{#if kind}}data-steady-rolls-d20="{{ kind }}"{{/if}}
          {{#if waiting}}data-steady-rolls-state="waiting"{{else unless later}}data-steady-rolls-primary{{/if}}>
     {{#if caption}}{{> "modules/steady-rolls/templates/caption.hbs" caption }}{{/if}}
     {{#if tag}}{{> "modules/steady-rolls/templates/tag.hbs" tag }}{{/if}}
     {{#if text}}<span class="steady-rolls-tag-text">{{ text }}</span>{{/if}}
     <span class="steady-rolls-bar">
+        {{#if dc}}<span class="steady-rolls-badge steady-rolls-dc"><span class="label">{{ localize "DND5E.AbbreviationDC" }}</span> <span class="value">{{ dc }}</span></span>{{/if}}
         {{#if types.length}}{{> "modules/steady-rolls/templates/types.hbs" shown=types more=0 }}{{/if}}
         {{#if waiting}}
         <span class="steady-rolls-call" role="img" aria-label="{{ waiting }}" data-tooltip>

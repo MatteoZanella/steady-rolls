@@ -34,7 +34,7 @@ const result = message => message.rolls[0].d20.results[0].result;
 const items = root => [...root.querySelectorAll("li.roll")];
 
 describe("rerolling a die", () => {
-  it("rolls the die again, keeps the old value crossed out, and posts an info card as the roll's actor, not the user's selection", async () => {
+  it("rolls the die again, keeps the old value before it, and posts an info card as the roll's actor, not the user's selection", async () => {
     await load();
     const message = await attack(3);
     message.speaker = { actor: "krusk", token: "t1", alias: "Krusk" }; // Another actor selected: getSpeaker would say it.
@@ -47,7 +47,7 @@ describe("rerolling a die", () => {
     const [card] = ChatMessage.implementation.create.mock.calls[0];
     expect(card).toMatchObject({
       type: `${MODULE}.reroll`, speaker: { actor: "krusk", token: "t1", alias: "Krusk" },
-      system: { message: message.id, roll: 0, faces: 20, before: 3, after: 17 }
+      system: { message: message.id, steps: [{ roll: 0, faces: 20, before: 3, after: 17 }] }
     });
     const [old, current] = items(await render(message));
     expect(old.textContent).toBe("3");
@@ -111,14 +111,30 @@ describe("info card", () => {
     return { message, model: new Model(system), Model };
   }
 
-  it("reads as undone once the roll no longer has the reroll, and loses its Undo", async () => {
+  it("reads as undone once the roll no longer has the reroll: the first value counted again, no Undo", async () => {
     const { message, model } = await card();
+    let [chain] = (await model._prepareContext({})).chains;
+    expect(chain.dice.map(d => [d.value, d.classes.includes("steady-rolls-rerolled")])).toEqual([[3, true], [9, false]]);
+    expect(chain.undo).not.toBeNull();
     message.rolls[0].options[MODULE].rerolls = [];
-    const context = await model._prepareContext({});
-    expect(context.undone).toBe(true);
-    expect(context.undoable).toBe(false);
-    expect(context.note).toContain("STEADY_ROLLS.Reroll.Undone");
-    expect(context.after.classes).toContain("steady-rolls-rerolled");
+    [chain] = (await model._prepareContext({})).chains;
+    expect(chain.dice.map(d => [d.value, d.classes.includes("steady-rolls-rerolled")])).toEqual([[3, false], [9, true]]);
+    expect(chain.undo).toBeNull();
+  });
+
+  it("grows the newest card into a chain when the same roll is rerolled again, instead of posting another", async () => {
+    await load();
+    const message = await attack(3);
+    nextFaces(9);
+    items(await render(message))[0].click();
+    await vi.waitFor(() => expect(ChatMessage.implementation.create).toHaveBeenCalledTimes(1));
+    const [data] = ChatMessage.implementation.create.mock.calls[0];
+    const posted = game.messages.add(new Message({ ...data, author: game.user.id }));
+    nextFaces(14);
+    items(await render(message)).at(-1).click();
+    await vi.waitFor(() => expect(posted.system.steps).toHaveLength(2));
+    expect(ChatMessage.implementation.create).toHaveBeenCalledTimes(1);
+    expect(posted.system.steps.map(s => [s.before, s.after])).toEqual([[3, 9], [9, 14]]);
   });
 
   it("is redrawn when its roll changes, other cards are not", async () => {

@@ -374,7 +374,7 @@ function fillRow(card, row, state) {
   const ready = (target.known && (options || given.length)) ? { key, name, actor, options, effects: given } : null;
   const applied = target.canApply ? taken?.applied : null;
   const effectsApplied = states.filter(s => !s.readonly).map(s => s.applied).filter(Boolean);
-  const done = (applied || effectsApplied.length) ? { key, actor, applied, effects: effectsApplied } : null;
+  const done = (applied || effectsApplied.length) ? { key, name, actor, applied, effects: effectsApplied } : null;
   readyOf.set(row, ready);
   oneTarget(drawer, row, { ready, done, calc: taken?.calc });
   fillActions(row, who, drawer, { done, canEdit: state.canEdit, open: state.open === key, saves: isSaveCard(card.host) });

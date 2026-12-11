@@ -65,6 +65,9 @@ class RollTerm {
   get isDeterministic() {
     return true;
   }
+  get flavor() {
+    return this.options.flavor ?? "";
+  }
 }
 
 class NumericTerm extends RollTerm {
@@ -171,12 +174,15 @@ class FunctionTerm extends PoolTerm {}
 function parse(formula) {
   return String(formula).trim().split(/\s+/).filter(Boolean).map(token => {
     if ( ["+", "-"].includes(token) ) return new OperatorTerm({ operator: token });
-    const dice = /^(\d+)d(\d+)(.*)$/.exec(token);
+    // A flavor ("1d4[fire]") is kept in the term's options, as Foundry does.
+    const [, bare, flavor] = /^(.*?)(?:\[(\w+)\])?$/.exec(token);
+    const options = flavor ? { flavor } : {};
+    const dice = /^(\d+)d(\d+)(.*)$/.exec(bare);
     if ( dice ) {
       const modifiers = dice[3].match(/r\d+|kh|kl|x/g) ?? [];
-      return new Die({ number: Number(dice[1]), faces: Number(dice[2]), modifiers });
+      return new Die({ number: Number(dice[1]), faces: Number(dice[2]), modifiers, options });
     }
-    return new NumericTerm({ number: Number(token) });
+    return new NumericTerm({ number: Number(bare), options });
   });
 }
 
@@ -204,7 +210,7 @@ class Roll {
     return this.terms.filter(t => t instanceof DiceTerm);
   }
   get formula() {
-    return this.terms.map(t => t.formula).join(" ");
+    return this.terms.map(t => t.flavor ? `${t.formula}[${t.flavor}]` : t.formula).join(" ");
   }
   get total() {
     let sign = 1;
@@ -301,6 +307,7 @@ class BooleanField extends DataField {
 }
 class NumberField extends DataField {}
 class StringField extends DataField {}
+class ArrayField extends DataField {}
 class SchemaField extends DataField {
   constructor(fields, options) {
     super(options);
@@ -451,7 +458,7 @@ function install() {
     foundry: {
       utils,
       dice: { terms },
-      data: { fields: { BooleanField, NumberField, StringField, SchemaField } },
+      data: { fields: { ArrayField, BooleanField, NumberField, StringField, SchemaField } },
       applications: {
         api: { ApplicationV2: class {}, HandlebarsApplicationMixin: Base => class extends Base {} },
         handlebars: { loadTemplates: vi.fn() }
@@ -472,7 +479,7 @@ function install() {
       keybindings: { get: () => [] },
       time: { serverTime: 1_000_000 },
       i18n: {
-        localize: key => key, format: (key, data) => `${key} ${JSON.stringify(data)}`,
+        localize: key => key, pluralRules: new Intl.PluralRules("en"), format: (key, data) => `${key} ${JSON.stringify(data)}`,
         getListFormatter: () => new Intl.ListFormat("en")
       }
     },

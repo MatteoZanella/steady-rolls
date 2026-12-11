@@ -187,6 +187,37 @@ describe("death saves", () => {
     const unrecorded = save({}, { actor: "ghost", token: "t3" });
     expect([older, newer, other, unrecorded].map(changesDeath)).toEqual([false, true, true, false]);
   });
+
+  it("marks the pips a change filled or emptied once, not again on a second redraw of the same tally", async () => {
+    const { decorateRolls } = await load();
+    const message = new Message({ type: "save", author: "someone else", system: { type: "death" }, rolls: [await d20(0, 12)],
+      flags: { [MODULE]: { death: { success: 1, failure: 1 } } } });
+    const draw = () => {
+      document.body.innerHTML = `<div class="message-content"><button class="dice-roll"><span class="total"></span></button></div>`;
+      const root = document.body;
+      decorateRolls(message, root);
+      const pips = [...root.querySelectorAll(".steady-rolls-pips > span")];
+      return pips.map(p => (p.classList.contains("steady-rolls-filling") ? "in" : (p.classList.contains("steady-rolls-draining") ? "out" : "")));
+    };
+    expect(draw()).toEqual(["", "", "", "", "", ""]); // First drawn: nothing to animate from.
+    message.flags[MODULE].death = { success: 2, failure: 0 };
+    expect(draw()).toEqual(["", "in", "", "out", "", ""]);
+    expect(draw()).toEqual(["", "", "", "", "", ""]); // The same change drawn again.
+  });
+
+  it("keeps the tally the dice will change while they roll, then plays the change once they land", async () => {
+    const { decorateRolls } = await load();
+    const message = new Message({ type: "save", author: "someone else", system: { type: "death" }, rolls: [await d20(0, 4)], speaker: { actor: "a", token: "t" },
+      flags: { [MODULE]: { death: { success: 1, failure: 2 }, before: { success: 1, failure: 1 }, rolling: game.time.serverTime } } });
+    const draw = () => {
+      document.body.innerHTML = `<div class="message-content"><button class="dice-roll"><span class="total"></span></button></div>`;
+      decorateRolls(message, document.body);
+      return [...document.querySelectorAll(".steady-rolls-pips > span")].map(p => p.className);
+    };
+    expect(draw()).toEqual(["success", "", "", "failure", "", ""]); // As before the save: no spoiler.
+    delete message.flags[MODULE].rolling;
+    expect(draw()).toEqual(["success", "", "", "failure", "failure steady-rolls-filling", ""]);
+  });
 });
 
 describe("critical damage", () => {
@@ -272,22 +303,21 @@ describe("critical damage", () => {
 describe("roll card titles", () => {
   const titled = (type, system) => ({ type, system });
 
-  it("names the ability, short, then what the test is for; a save by the ability's full name", async () => {
+  it("reads Title · Type · DC: the test, the ability in full with what it is for, the DC", async () => {
     const { titleOf } = await load();
     CONFIG.DND5E.skills = { acr: { label: "Acrobatics" } };
-    const named = (kind, ability) => `STEADY_ROLLS.Title.${kind} ${JSON.stringify({ ability })}`;
-    expect(titleOf(titled("check", { ability: "dex", skill: "acr" }))).toEqual(["Dex", "Acrobatics"]);
-    expect(titleOf(titled("check", { ability: "dex", type: "initiative" }))).toEqual(["Dex", "DND5E.Initiative"]);
-    // An ability alone says check or save.
-    expect(titleOf(titled("check", { ability: "str" }))).toEqual([named("check", "Str"), null]);
-    expect(titleOf(titled("save", { ability: "con", type: "concentration" }))).toEqual(["DND5E.Concentration", null]);
-    expect(titleOf(titled("save", { type: "death" }))).toEqual(["STEADY_ROLLS.Title.death", null]);
+    const [dex, str] = ["Dexterity", "Strength"];
+    expect(titleOf(titled("check", { ability: "dex", skill: "acr" }))).toEqual(["STEADY_ROLLS.Title.check", `${dex} (Acrobatics)`]);
+    expect(titleOf(titled("check", { ability: "dex", type: "initiative" }))).toEqual(["DND5E.Initiative", dex]);
+    expect(titleOf(titled("check", { ability: "str" }))).toEqual(["STEADY_ROLLS.Title.check", str]);
+    expect(titleOf(titled("save", { ability: "con", type: "concentration" }))).toEqual(["STEADY_ROLLS.Title.save", "DND5E.Concentration"]);
+    expect(titleOf(titled("save", { type: "death" }))).toEqual(["STEADY_ROLLS.Title.save", "STEADY_ROLLS.Title.death"]);
     // Its DC, where dnd5e shows it.
     const save = { ...titled("save", { ability: "str" }), rolls: [{ options: { target: 13 } }] };
-    const strength = CONFIG.DND5E.abilities.str.label;
-    expect(titleOf(save)).toEqual([named("save", strength), null]);
-    expect(titleOf({ ...save, shouldDisplayChallenge: true })).toEqual([named("save", strength), "DND5E.AbbreviationDC 13"]);
-    expect(titleOf({ ...save, system: { type: "concentration" }, shouldDisplayChallenge: true })).toEqual(["DND5E.Concentration", "DND5E.AbbreviationDC 13"]);
+    expect(titleOf(save)).toEqual(["STEADY_ROLLS.Title.save", str]);
+    expect(titleOf({ ...save, shouldDisplayChallenge: true })).toEqual(["STEADY_ROLLS.Title.save", `${str} · DND5E.AbbreviationDC 13`]);
+    expect(titleOf({ ...save, system: { type: "concentration" }, shouldDisplayChallenge: true }))
+      .toEqual(["STEADY_ROLLS.Title.save", "DND5E.Concentration · DND5E.AbbreviationDC 13"]);
   });
 
   it("leaves other rolls to their flavor", async () => {

@@ -49,6 +49,57 @@ export function reshape(element, from) {
   element.animate([{ ...from, offset: 0 }], RESHAPING);
 }
 
+/** How far each element sits from its box's end (inline-end edge, in px); null where either isn't shown. */
+export function endOffsetsOf(elements, boxOf) {
+  return elements.map(element => {
+    const box = boxOf(element);
+    if ( !element.getClientRects().length || !box?.getClientRects().length ) return null;
+    return box.getBoundingClientRect().right - element.getBoundingClientRect().right;
+  });
+}
+
+/**
+ * Glide each element from where its old copy sat in its box to where it sits now (FLIP), as a redraw
+ * moves it: a damage's types when its "Roll" goes and when its total lands. Returns where they sit now.
+ */
+export function glideFrom(elements, boxOf, was) {
+  const now = endOffsetsOf(elements, boxOf);
+  if ( !was || still() ) return now;
+  elements.forEach((element, i) => {
+    const shift = (was[i] == null) || (now[i] == null) ? 0 : now[i] - was[i];
+    if ( Math.abs(shift) < 0.5 ) return;
+    element.animate([{ translate: `${shift}px 0` }, { translate: "0 0" }], FOLDING);
+  });
+  return now;
+}
+
+/**
+ * Grow a control into the container it opens, from the width it had (M3 container transform): a "+" into the
+ * field it becomes. Clipped while it grows, its content held to the end, so its trailing icon stays in view.
+ */
+export function growFrom(element, width) {
+  if ( still() || !width ) return;
+  const to = element.getBoundingClientRect().width;
+  if ( Math.abs(to - width) < 1 ) return;
+  element.style.overflow = "hidden";
+  const animation = element.animate([{ inlineSize: `${width}px` }, { inlineSize: `${to}px` }], FOLDING);
+  animation.finished.catch(() => {}).finally(() => element.style.removeProperty("overflow"));
+}
+
+/** The reverse: shrink a container back to the control it came from; resolves when done (at once, without motion). */
+export function shrinkTo(element, width) {
+  if ( still() || !element.isConnected ) return Promise.resolve();
+  const from = element.getBoundingClientRect().width;
+  element.style.overflow = "hidden";
+  return element.animate([{ inlineSize: `${from}px` }, { inlineSize: `${width}px` }], { ...FOLDING, fill: "forwards" })
+    .finished.catch(() => {});
+}
+
+/** Turn an icon between two angles, as M3 morphs a "+" into a "×"; its rest angle is its own style's. */
+export function turn(icon, from, to) {
+  if ( still() || !icon ) return;
+  icon.animate([{ rotate: from }, { rotate: to }], FOLDING);
+}
 
 /** Run a task once an element is in the document (a card is filled before it joins the log); gives up after a few frames. */
 export function whenShown(element, task, frames = 10) {

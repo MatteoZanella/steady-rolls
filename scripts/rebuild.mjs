@@ -120,15 +120,49 @@ export function onPostDamageRollConfiguration(rolls) {
   }
 }
 
-/** A damage roll rebuilt from its formula before scaling, its dice tagged, then scaled by dnd5e. */
-export function buildDamage(old, isCritical) {
+/**
+ * Bonuses added after the roll (bonuses.mjs): one term each, appended in order after what was rolled.
+ * @typedef {{ id: string, sign: "+"|"-", term: string, type?: string }} Bonus  A damage bonus's type, when added to a line of its own.
+ */
+
+/** @returns {Bonus[]} */
+export function bonusesOf(roll) {
+  return roll?.options?.[MODULE_ID]?.bonuses ?? [];
+}
+
+/** The formula with each bonus appended; a damage bonus carries its type as a flavor ("+ 1d4[fire]"). */
+function withBonuses(formula, bonuses) {
+  return bonuses.reduce((sum, b) => `${sum} ${b.sign} ${b.term}${b.type ? `[${b.type}]` : ""}`, formula);
+}
+
+/**
+ * Tag each dice bonus's die with its bonus, so evaluateWith keeps its results whatever else changes (a bonus
+ * removed before it, a switch). They are the last dice before any the critical adds.
+ */
+function tagBonusDice(roll, bonuses) {
+  const dice = diceOf(roll) ?? [];
+  const tagged = bonuses.filter(b => /d/i.test(b.term));
+  const first = dice.length - tagged.length;
+  tagged.forEach((bonus, k) => { if ( dice[first + k] ) dice[first + k].options[SOURCE] = `b${bonus.id}`; });
+}
+
+/** Keep the bonuses on the roll, or drop the key without any. */
+function storeBonuses(options, bonuses) {
+  if ( bonuses.length ) options[MODULE_ID].bonuses = bonuses;
+  else delete options[MODULE_ID].bonuses;
+}
+
+/** A damage roll rebuilt from its formula before scaling (and its bonuses), its dice tagged, then scaled by dnd5e. */
+export function buildDamage(old, isCritical, bonuses = bonusesOf(old)) {
   const options = foundry.utils.deepClone(old.options);
   delete options[MODULE_ID].spare;
   delete options[MODULE_ID].fresh;
-  const roll = new old.constructor(options[MODULE_ID].base, old.data, {
+  storeBonuses(options, bonuses);
+  const roll = new old.constructor(withBonuses(options[MODULE_ID].base, bonuses), old.data, {
     ...options, isCritical, configured: true, preprocessed: false
   });
   diceOf(roll)?.forEach((die, i) => die.options[SOURCE] = i);
+  tagBonusDice(roll, bonuses);
   roll.options.configured = false;
   roll.configureDamage();
   // Dice added by the critical itself (its bonus damage) have no source: tag them by position.
@@ -136,14 +170,25 @@ export function buildDamage(old, isCritical) {
   return roll;
 }
 
-export function buildD20(old, mode = old.options.advantageMode) {
+/**
+ * A d20 roll in another mode (and with other bonuses). With bonuses, its formula is kept without them (`plain`),
+ * so one can be taken out.
+ */
+export function buildD20(old, mode = old.options.advantageMode, bonuses = bonusesOf(old)) {
   const { ADVANTAGE, DISADVANTAGE } = CONFIG.Dice.D20Roll.ADV_MODE;
-  const roll = old.clone();
-  roll.options = foundry.utils.deepClone(old.options);
+  const options = foundry.utils.deepClone(old.options);
+  options[MODULE_ID] ??= {};
+  const plain = options[MODULE_ID].plain ?? (bonuses.length ? old.formula : undefined);
+  const roll = (plain === undefined) ? old.clone() : new old.constructor(withBonuses(plain, bonuses), old.data, options);
+  roll.options = options;
+  storeBonuses(options, bonuses);
+  if ( bonuses.length ) options[MODULE_ID].plain = plain;
+  else delete options[MODULE_ID].plain;
   Object.assign(roll.options, {
     advantageMode: mode, advantage: mode === ADVANTAGE, disadvantage: mode === DISADVANTAGE, configured: false
   });
   roll.configureModifiers();
+  tagBonusDice(roll, bonuses);
   return roll;
 }
 
@@ -260,7 +305,7 @@ export function canChange(message) {
  * Fires `steady-rolls.preChangeRolls(message, rolls, cause)` (false cancels) and
  * `steady-rolls.changeRolls(message, previous, cause)`, as dnd5e's roll hooks don't fire.
  * @param {ChatMessage5e} message
- * @param {"advantage"|"critical"|"reroll"|"undo"} cause
+ * @param {"advantage"|"critical"|"reroll"|"undo"|"bonus"|"unbonus"} cause
  * @param {(rolls: Roll[]) => Promise<{ rolls: Roll[], dice: Die[], mask?: boolean }|null>} build
  *   The new rolls, their new dice, and other changes to save; null to change nothing.
  * @returns {Promise<{ message: ChatMessage5e, dice: Die[], masked: boolean }|null>}

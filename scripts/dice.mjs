@@ -13,8 +13,21 @@ const MASKED_TYPES = new Set(["attack", "check", "save", "damage", "healing", "g
 /** Marks older than this are ignored, in case the rolling client left mid-roll. */
 const MAX_AGE = 30_000;
 
-/** This window: a user may have several open, and only the one that rolled throws the dice. */
-const CLIENT = foundry.utils.randomID();
+/**
+ * This window: a user may have several open, and only the one that rolled throws the dice. Kept in the tab's
+ * session storage, so a reload is still the same window and can finish what it was throwing (finishThrows).
+ */
+const CLIENT = (() => {
+  const key = `${MODULE_ID}.client`;
+  try {
+    const id = sessionStorage.getItem(key) ?? foundry.utils.randomID();
+    sessionStorage.setItem(key, id);
+    return id;
+  }
+  catch {
+    return foundry.utils.randomID();
+  }
+})();
 
 const playing = new Map();
 
@@ -79,13 +92,16 @@ export function maskRolling(message, root, summary = null) {
   }
   const parts = changed.length ? ".roll-breakdown [data-steady-rolls-new].tooltip-part" : ".roll-breakdown .tooltip-part:not(.constant-term)";
   const dice = changed.length ? "li.roll[data-steady-rolls-new]" : "li.roll";
+  const tumble = li => {
+    li.classList.remove("min", "max"); // Their colours tell the result.
+    li.classList.add("steady-rolls-tumbling");
+    li.textContent = "\u00a0";
+  };
+  // A d20's bonus dice sit in a chip among its modifiers (bonuses.mjs), out of the parts.
+  mine(`.roll-breakdown .steady-rolls-modifiers .steady-rolls-bonus ${dice}`).forEach(tumble);
   for ( const part of mine(parts) ) {
     part.querySelectorAll("li.roll").forEach(li => li.classList.remove("discarded"));
-    part.querySelectorAll(dice).forEach(li => {
-      li.classList.remove("min", "max"); // Their colours tell the result.
-      li.classList.add("steady-rolls-tumbling");
-      li.textContent = "\u00a0";
-    });
+    part.querySelectorAll(dice).forEach(tumble);
     const value = part.querySelector(".total .value");
     value?.replaceChildren(glyph("rolling"));
   }
@@ -113,6 +129,34 @@ export function markLanded(message, root, summary = null) {
     return;
   }
   for ( const total of ownIn(root, "button.dice-roll .total", summary) ) total.classList.add("steady-rolls-landed");
+}
+
+/** A roll's numbers, by place: its totals, its breakdown's line totals and its modifiers' sum. */
+const NUMBERS = {
+  total: "button.dice-roll .total",
+  part: ".roll-breakdown .tooltip-part .total .value",
+  sum: ".roll-breakdown .steady-rolls-sum .value"
+};
+
+/**
+ * dnd5e.renderChatMessage: every number of a roll that changed since this client last drew it lands (pops in),
+ * whatever changed it: dice landing, a bonus, a switch, a reroll. Not on its first draw. A card redraws a few
+ * times in a row, so a change keeps landing for LANDING_MS.
+ */
+export function landNumbers(message, root, summary = null) {
+  const drawn = memoOf(message).drawnNumbers ??= new Map();
+  const time = Date.now();
+  for ( const [kind, selector] of Object.entries(NUMBERS) ) {
+    ownIn(root, selector, summary).forEach((node, i) => {
+      const id = `${kind}${i}`;
+      const text = node.textContent.trim();
+      const before = drawn.get(id);
+      const changed = text && before && (before.text !== text);
+      const at = changed ? time : before?.at;
+      drawn.set(id, { text, at });
+      if ( text && at && ((time - at) < LANDING_MS) ) node.classList.add("steady-rolls-landed");
+    });
+  }
 }
 
 /** diceSoNiceMessagePreProcess: we play the dice of flagged rolls ourselves. */
@@ -165,6 +209,15 @@ export function throwDice(messages, dice = messages.flatMap(m => m.rolls.flatMap
 function reveal(message) {
   if ( message.canUserModify(game.user, "update") ) return message.unsetFlag(MODULE_ID, "rolling");
   return game.users.activeGM?.query(SAVE_ROLLS_QUERY, { message: message.id, data: { [`flags.${MODULE_ID}.rolling`]: null } });
+}
+
+/**
+ * ready: reveal the rolls this window was throwing when it was reloaded; no one else would until their
+ * mark expires (MAX_AGE), and their dice are not thrown again.
+ */
+export function finishThrows() {
+  const mine = game.messages.filter(m => (m.getFlag(MODULE_ID, "thrower") === CLIENT) && m.getFlag(MODULE_ID, "rolling"));
+  for ( const message of mine ) attempt("reveal the roll", () => reveal(message));
 }
 
 export function isPlaying(message) {

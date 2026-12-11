@@ -16,15 +16,16 @@
  * - targets.mjs: area template targeting and aids
  * - settings.mjs: settings and menus
  */
-import { MODULE_ID, TEMPLATES, element, glyph, named, summariesOn } from "./common.mjs";
-import { lookOf, reshape } from "./morph.mjs";
-import { markLanded, markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
+import { MODULE_ID, TEMPLATES, element, glyph, memoOf, named, summariesOn } from "./common.mjs";
+import { glideFrom, lookOf, reshape, whenShown } from "./morph.mjs";
+import { finishThrows, landNumbers, markLanded, markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
 import { labelBreakdowns, onPostBuildD20, onPreRollInitiative } from "./labels.mjs";
 import { collapseHitDice, decorateRolls } from "./modes.mjs";
 import { onDeathSave, onPostRollDeathSave, onRollDeathSave } from "./death.mjs";
 import { onDeleteCombat, onDeleteCombatant, onInitiativeRoll, onUpdateCombatant } from "./initiative.mjs";
 import { SAVE_ROLLS_QUERY, onPostBuildRoll, onPostDamageRollConfiguration, onSaveRollsQuery } from "./rebuild.mjs";
 import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } from "./rerolls.mjs";
+import { decorateBonuses } from "./bonuses.mjs";
 import { onPreApplyDamage } from "./applied.mjs";
 import { onPreCreateSelfTarget, onTargetsChanged, refreshNewcomers, showAmounts, withTargetList } from "./list.mjs";
 import { onActorChange, onEffectChange, onItemChange } from "./redraw.mjs";
@@ -60,9 +61,11 @@ function decorate(message, root, summary = null) {
   labelBreakdowns(message, root, summary);
   decorateRolls(message, root, summary);
   decorateRerolls(message, root, summary);
+  decorateBonuses(message, root, summary);
   maskRolling(message, root, summary);
   markLanded(message, root, summary);
   collapseHitDice(message, root, summary);
+  landNumbers(message, root, summary);
 }
 
 /** dnd5e's description header (a div with a click action) as an accessible disclosure button. */
@@ -126,6 +129,9 @@ function leadDelete(summary) {
 /** What reveals controls on hover (CSS). */
 const HOVERS = ".steady-rolls-roll, .steady-rolls-target";
 const RESHAPES = ".steady-rolls-segmented > .steady-rolls-mode, .steady-rolls-resist-face, .steady-rolls-drawer .multiplier-button";
+/** A damage's types, which move as its "Roll" goes and its total lands: they glide there. */
+const GLIDES = ".steady-rolls-roll:not([data-steady-rolls-d20]) > .steady-rolls-bar .steady-rolls-types";
+const boxOfType = types => types.closest(".steady-rolls-roll");
 
 /**
  * What a message about to be redrawn would lose in its new copy, read from the copy in view: what the
@@ -144,6 +150,83 @@ function carryOver(message) {
     if ( held.length ) document.addEventListener("pointermove", () => held.forEach(node => delete node.dataset.steadyRollsHover), { once: true, capture: true });
     html.querySelectorAll(RESHAPES).forEach((node, i) => reshape(node, looks[i]));
   };
+}
+
+/**
+ * A damage's types glide from where they were last shown to where its redraw puts them. Kept in the
+ * memo, not read from the old copy: a redraw overtaken by a later one must not replay a stale place.
+ */
+function glideTypes(message, html) {
+  const memo = memoOf(message);
+  whenShown(html, () => (memo.typeEnds = glideFrom([...html.querySelectorAll(GLIDES)], boxOfType, memo.typeEnds)));
+}
+
+/**
+ * Captions name abilities in full ("Dexterity"); each becomes a span that knows its short form ("Dex"), and a caption
+ * too long for its line shows the short forms instead of cutting itself with "…" (fitAbilities).
+ */
+function markAbilities(html) {
+  const names = new Map(Object.values(CONFIG.DND5E.abilities ?? {})
+    .map(a => [game.i18n.localize(a.label ?? ""), game.i18n.localize(a.abbreviation ?? "").capitalize()])
+    .filter(([name, short]) => name && short));
+  if ( !names.size ) return;
+  const pattern = new RegExp(`\\b(${[...names.keys()].join("|")})\\b`);
+  const captions = [...html.querySelectorAll(".steady-rolls-caption")];
+  for ( const caption of captions ) {
+    const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    while ( walker.nextNode() ) {
+      const node = walker.currentNode;
+      if ( pattern.test(node.data) && !node.parentElement.closest(".steady-rolls-ability") ) texts.push(node);
+    }
+    for ( const text of texts ) {
+      text.replaceWith(...text.data.split(pattern).map((part, i) => {
+        if ( !(i % 2) ) return part;
+        const span = element("span", "steady-rolls-ability", { textContent: part });
+        Object.assign(span.dataset, { full: part, short: names.get(part) });
+        return span;
+      }));
+    }
+  }
+  const fitted = captions.filter(c => c.querySelector(".steady-rolls-ability"));
+  if ( fitted.length ) whenShown(html, () => {
+    fitted.forEach(fitAbilities);
+    watchWidth(html.parentElement);
+  });
+}
+
+/** Whether a caption needs more than its line: its width on one line, uncut, against the width it has. */
+function overflows(caption) {
+  const available = caption.clientWidth;
+  const { flex, width } = caption.style;
+  Object.assign(caption.style, { flex: "none", width: "max-content" });
+  const needed = caption.getBoundingClientRect().width;
+  Object.assign(caption.style, { flex, width });
+  return needed > (available + 0.5);
+}
+
+/** Abilities in full if the caption fits its line, else all short, their full names in tooltips. */
+function fitAbilities(caption) {
+  const abilities = [...caption.querySelectorAll(".steady-rolls-ability")];
+  const show = short => abilities.forEach(a => {
+    a.textContent = short ? a.dataset.short : a.dataset.full;
+    if ( short ) a.dataset.tooltip = a.dataset.full;
+    else delete a.dataset.tooltip;
+  });
+  show(false);
+  if ( caption.getClientRects().length && overflows(caption) ) show(true);
+}
+
+/** Refit the captions in a chat log (or popout) when its width changes; one observer for all, each log once. */
+let widths = null;
+const watched = new WeakSet();
+function watchWidth(log) {
+  if ( !log || watched.has(log) || !globalThis.ResizeObserver ) return;
+  watched.add(log);
+  widths ??= new ResizeObserver(entries => {
+    for ( const { target } of entries ) target.querySelectorAll(".steady-rolls-caption:has(.steady-rolls-ability)").forEach(fitAbilities);
+  });
+  widths.observe(log);
 }
 
 /** Whether dnd5e shows this message inside its usage card (as ChatMessage5e#renderHTML). */
@@ -295,12 +378,15 @@ Hooks.once("init", () => {
       leadDelete(summary);
     }
     showAmounts(message, html);
+    markAbilities(html);
     restore(html);
+    glideTypes(message, html);
   });
   if ( game.modules.get("dice-so-nice")?.active ) {
     Hooks.on("preCreateChatMessage", markRolling);
     Hooks.on("diceSoNiceMessagePreProcess", onDiceSoNicePreProcess);
     Hooks.on("createChatMessage", playDice);
+    Hooks.once("ready", finishThrows);
   }
   // null: created or deleted (these hooks pass options, not changes, second).
   Hooks.on("createChatMessage", message => refreshCards(message, null));

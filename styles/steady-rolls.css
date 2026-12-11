@@ -165,8 +165,8 @@
 
   /* Text that may run long: one line, cut with "…", giving way first. */
   :is(.steady-rolls-caption > span, .constant-term .dice > .flavor, .steady-rolls-bar > .steady-rolls-context, .steady-rolls-badge,
-    .steady-rolls-name > :first-child, :is(.steady-rolls-adds, .steady-rolls-save-roll) > button > .steady-rolls-for,
-    .steady-rolls-source-name, .steady-rolls-one-what, .steady-rolls-what) {
+    .steady-rolls-name > :first-child, :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-apply) > button > .steady-rolls-for,
+    .steady-rolls-source-name, .steady-rolls-one-what) {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -244,6 +244,7 @@
     font-weight: bold;
     margin: 0;
     min-block-size: var(--sr-chip);
+    min-inline-size: 0; /* Never wider than its box: a long caption shortens its abilities (fitAbilities), then cuts. */
     > .steady-rolls-tool:first-of-type { margin-inline-start: auto; }
     /* The context (a count, a DC) is never cut: the name before it shrinks. */
     > .steady-rolls-context { flex: none; }
@@ -253,25 +254,31 @@
       font-size: var(--font-size-12);
       margin-inline-start: 0.375rem;
     }
-    /* A tool (Place Template): Material's filled tonal icon button, a round tinted container, no outline. */
+    /* A tool (Place Template): Material's filled tonal icon button, a tinted container with a button's corners, no outline. */
     > .steady-rolls-tool {
       --button-background-color: var(--sr-tint);
       --button-hover-background-color: var(--sr-tint);
       --button-border-color: transparent;
       --button-hover-border-color: transparent;
       background-color: var(--sr-tint);
-      block-size: var(--sr-control);
+      block-size: 1.25rem; /* 4px clear of the caption's top and its divider: a 24px one touched them. */
       border: none;
-      border-radius: 50%;
+      border-radius: var(--sr-radius); /* A button's shape, as the bonus "+": not a toggle's round. */
       box-shadow: none;
       color: var(--color-text-primary);
       display: inline-grid;
       flex: none;
-      font-size: var(--font-size-13);
-      inline-size: var(--sr-control);
+      font-size: var(--font-size-12);
+      inline-size: 1.25rem;
       min-inline-size: 0;
       padding: 0;
       place-items: center;
+      position: relative;
+      &::before { /* Its hit area, a control's. */
+        content: "";
+        inset: -0.125rem;
+        position: absolute;
+      }
     }
     /* As wide as a target's avatar, so captions line up with names. */
     > i:first-child {
@@ -461,6 +468,124 @@
       margin: 0;
       text-transform: none;
     }
+    /* Bonuses added after the roll (bonuses.mjs). The "+" is M3's filled tonal icon button: a quiet tonal container,
+       no outline, no shadow, the state layer on hover; a badge's size, always shown (an action, not a toggle).
+       A bonus is an input chip (Material 3): outlined, 8px corners, compact, what it adds then its remove, always shown. */
+    .steady-rolls-add-bonus {
+      --button-background-color: var(--sr-tint);
+      --button-hover-background-color: var(--sr-tint);
+      --button-border-color: transparent;
+      --button-hover-border-color: transparent;
+      align-self: center;
+      background-color: var(--sr-tint);
+      block-size: 1.125rem; /* A badge's height: one more small thing in the row, not a row-high block. */
+      border: none;
+      border-radius: var(--sr-radius);
+      box-shadow: none;
+      font-size: var(--font-size-11);
+      inline-size: 1.125rem;
+      min-inline-size: 0;
+      padding: 0;
+      position: relative;
+      &::before { /* Its hit area. */
+        content: "";
+        inset: -0.1875rem;
+        position: absolute;
+      }
+    }
+    .steady-rolls-bonus {
+      align-items: center;
+      border: 1px solid var(--sr-border-interactive);
+      border-radius: 0.5rem;
+      box-sizing: border-box;
+      display: inline-flex;
+      flex: none;
+      float: none;
+      font-family: var(--dnd5e-font-roboto-condensed);
+      font-size: var(--font-size-13);
+      font-variant-numeric: tabular-nums;
+      font-weight: bold;
+      gap: 0.125rem;
+      list-style: none;
+      block-size: var(--sr-control);
+      padding-inline: 0.375rem 0.125rem;
+      /* As a badge's or a constant's: the sign light, the number bold. */
+      > .sign {
+        color: var(--sr-muted);
+        font-weight: normal;
+        margin-inline-end: 0.0625rem;
+      }
+      > .dice-rolls {
+        display: inline-flex;
+        gap: 0.125rem;
+        margin: 0;
+        padding: 0;
+      }
+      /* A size down from the line's dice, so they sit inside the outline with room around them. */
+      .roll {
+        block-size: 1.125rem;
+        font-size: var(--font-size-12);
+        line-height: 1.125rem;
+        min-inline-size: 1.125rem;
+      }
+    }
+    .steady-rolls-remove-bonus {
+      block-size: 1.125rem;
+      border-radius: 50%;
+      font-size: var(--font-size-11);
+      inline-size: 1.125rem;
+      min-inline-size: 0;
+      padding: 0;
+      position: relative;
+      &::before { /* A chip's hit area. */
+        content: "";
+        inset: -0.1875rem;
+        position: absolute;
+      }
+    }
+    .dice-rolls > .steady-rolls-add {
+      align-items: center;
+      display: inline-flex;
+      float: none;
+      list-style: none;
+    }
+    /* Apart from a "+5" before them, as the dice are from each other. */
+    .dice-rolls > :is(.steady-rolls-bonus, .steady-rolls-add) { margin-inline-start: 0.25rem; }
+    /* The "+" opened: a field shaped as the chip it will add (bonuses.mjs openEditor), its icon turned to the ×
+       that closes it. Focused, its outline is the focus colour, 2px (M3's text field); wrong, the error colour. */
+    .steady-rolls-bonus-draft {
+      justify-content: flex-end; /* While it grows (clipped), the × stays in view. */
+      padding-inline-start: 0.375rem;
+      &:has(> input:focus) {
+        border-color: var(--sr-focus);
+        box-shadow: inset 0 0 0 1px var(--sr-focus);
+      }
+      &:has(> input[aria-invalid="true"]) {
+        border-color: var(--sr-bad);
+        box-shadow: inset 0 0 0 1px var(--sr-bad);
+      }
+      > .steady-rolls-bonus-input {
+        background: none;
+        block-size: 100%;
+        border: none;
+        box-shadow: none;
+        flex: none;
+        font-family: var(--dnd5e-font-roboto-condensed);
+        font-size: var(--font-size-13);
+        font-weight: bold;
+        inline-size: 4em;
+        outline: none;
+        padding: 0;
+      }
+      /* Inside the field it is the chip's trailing icon: no container of its own. */
+      > .steady-rolls-add-bonus {
+        --button-background-color: transparent;
+        --button-hover-background-color: transparent;
+        background-color: transparent;
+        border-radius: 50%;
+        > i { rotate: 45deg; }
+      }
+    }
   }
   /* One damage type: parts show their dice only (the total is the roll's); several: each ends with its type icon and total. */
   .steady-rolls-roll:has(> .steady-rolls-bar .steady-rolls-type)
@@ -471,6 +596,25 @@
   .steady-rolls-roll > .roll-breakdown:not([popover]) {
     border-block-start: 1px solid var(--sr-line);
     padding-block: 0.25rem;
+  }
+  /* A card's DC (modes.mjs dcBadge, roll-call.hbs): in the empty start of its d20 row, across from the die; a badge,
+     it only tells, so the box's button stays under it. */
+  .steady-rolls-bar > .steady-rolls-dc {
+    align-self: center;
+    font-family: var(--dnd5e-font-roboto-condensed);
+    font-size: var(--font-size-13);
+    font-weight: bold;
+    /* As a modifier badge ("+5 Strength"): the number in the text colour, its word muted, smaller. */
+    > .label {
+      color: var(--sr-muted);
+      font-size: var(--font-size-12);
+    }
+    grid-area: 1 / 1;
+    justify-self: start;
+    pointer-events: none;
+    position: relative;
+    white-space: nowrap;
+    z-index: 1;
   }
   .steady-rolls-context {
     color: var(--sr-muted);
@@ -685,13 +829,16 @@
   }
   :is(.steady-rolls-mode.critical, .steady-rolls-resist-face) { --sr-toggle-tone: var(--sr-good); }
   /* A roll to make: one look on a card's roll box and a target row's Roll. */
-  :is(.icon-row.steady-rolls-todo, .steady-rolls-outcome > .steady-rolls-call) {
+  /* A roll box's own class too: it outweighs the box's fill (.icon-row.steady-rolls-roll:not(...)). */
+  :is(.icon-row.steady-rolls-roll.steady-rolls-todo, .steady-rolls-outcome > .steady-rolls-call) {
     background: var(--sr-surface-raised);
     border: 1px solid var(--sr-border-interactive);
     box-shadow: var(--sr-shadow-raised);
+    /* The heavier outline is drawn, not laid out: a 1px border plus an inset ring, so rolling it (a plain 1px box)
+       keeps the same size and nothing below moves. */
     &[data-steady-rolls-primary] {
-      border: var(--sr-primary-width) solid var(--sr-primary-line);
-      box-shadow: var(--sr-shadow-raised-2);
+      border-color: var(--sr-primary-line);
+      box-shadow: inset 0 0 0 calc(var(--sr-primary-width) - 1px) var(--sr-primary-line), var(--sr-shadow-raised-2);
     }
     &[data-steady-rolls-state=waiting] {
       background: none;
@@ -704,7 +851,6 @@
     background: none;
     box-shadow: none;
   }
-  .steady-rolls-pending { margin-block-start: 0.25rem; }
   .icon-row.steady-rolls-todo {
     cursor: var(--cursor-pointer, pointer);
     &:hover:has(> .steady-rolls-bar > button.steady-rolls-call:not(:disabled)) { background-image: var(--sr-layer-hover); }
@@ -715,9 +861,10 @@
     }
     &:has(button.steady-rolls-call:disabled) { cursor: progress; }
     &[data-steady-rolls-state=waiting] { cursor: default; }
+    /* The rolled box's height (its bar, css above), so rolling doesn't resize the card. */
     > .steady-rolls-bar {
       justify-content: flex-end;
-      min-block-size: var(--sr-row);
+      min-block-size: calc(var(--sr-row) - 2px);
     }
     &[data-steady-rolls-d20] > .steady-rolls-bar > .steady-rolls-call:not(#sr-none) {
       grid-column: 1 / -1;
@@ -725,6 +872,11 @@
     }
     /* A wider gap: the call's die is not one more type. */
     > .steady-rolls-bar > .steady-rolls-types { margin-inline-end: 0.375rem; order: 0; }
+    /* A damage's die at the end, where its total will land ("Roll ⚅"); a d20's call stays centred. */
+    &:not([data-steady-rolls-d20]) > .steady-rolls-bar > .steady-rolls-call > i {
+      margin-inline-end: var(--sr-die-inset); /* As the total's (and its spinner's), so the die doesn't jump. */
+      order: 1;
+    }
   }
   .steady-rolls-call {
     --button-background-color: transparent;
@@ -961,6 +1113,8 @@
     @media (hover: hover) { &[aria-pressed="false"] { opacity: 0; } }
   }
   .steady-rolls-roll:is(:hover, [data-steady-rolls-hover], :has(:focus-visible)) .steady-rolls-bar > .steady-rolls-mode.critical { opacity: 1; }
+  /* A death save's tally (modes.mjs deathPips): rings, filled from the centre (an inset shadow), so a change can fill
+     or drain a pip in place. */
   .steady-rolls-pips {
     display: flex;
     flex: none;
@@ -968,21 +1122,19 @@
     position: relative;
     z-index: 1;
     > span {
+      --sr-pip: transparent;
       block-size: 0.6em;
       border: 1px solid var(--sr-muted);
       border-radius: 50%;
+      box-shadow: inset 0 0 0 0.3em var(--sr-pip);
       box-sizing: border-box;
       inline-size: 0.6em;
     }
     > :nth-child(4) { margin-inline-start: 0.25em; }
-    > .success {
-      background: var(--sr-good);
-      border-color: var(--sr-good);
-    }
-    > .failure {
-      background: var(--sr-bad);
-      border-color: var(--sr-bad);
-    }
+    > .success { --sr-pip: var(--sr-good); border-color: var(--sr-good); }
+    > .failure { --sr-pip: var(--sr-bad); border-color: var(--sr-bad); }
+    > .steady-rolls-was-success { --sr-pip-was: var(--sr-good); }
+    > .steady-rolls-was-failure { --sr-pip-was: var(--sr-bad); }
   }
   .steady-rolls-quiet {
     --button-border-color: transparent;
@@ -1049,6 +1201,8 @@
     &:has(> .steady-rolls-drawer:not([data-steady-rolls-closed])) { background: color-mix(in oklab, var(--color-text-primary) 4%, transparent); }
     &:hover:not(:has(button:not(.dice-roll):hover, .steady-rolls-drawer:hover, .steady-rolls-resistible:hover)) { background-image: var(--sr-layer-hover); }
   }
+  /* The targets Apply or Undo all acts on, while it is pointed at (apply.mjs pointsAt): as if pointed at themselves. */
+  .steady-rolls-targets [data-key][data-steady-rolls-linked] { background-image: var(--sr-layer-hover); }
 
   /* Numbers' line boxes trimmed to the digits so centring ignores the font's ascent and descent;
      positioned, since the rotated die paints above static content. */
@@ -1805,7 +1959,7 @@
   }
 
   .steady-rolls-drawer {
-    border-block-start: 1px dashed var(--sr-line);
+    border-block-start: 1px solid var(--sr-line); /* As a breakdown's: one divider inside a box. */
     display: flex;
     flex-direction: column;
     gap: 0.375em;
@@ -2011,10 +2165,6 @@
     flex-wrap: nowrap;
     overflow: hidden;
     white-space: nowrap;
-    > span:not(.steady-rolls-what) { flex: none; }
-  }
-  .steady-rolls-what {
-    font-weight: 400;
   }
   .steady-rolls-applied > button {
     --button-background-color: var(--sr-surface-raised);
@@ -2143,13 +2293,18 @@
 
 }
 
-/* Reroll card */
+/* Reroll card: one line per die, its dice from the start as in the breakdown, its Undo at the end; lines divided
+   as a breakdown is from its roll. */
 :is(.chat-log, .chat-popout) .message .steady-rolls-reroll {
-  > .steady-rolls-bar { min-block-size: var(--sr-row); }
-  .steady-rolls-reroll-dice {
-    margin-inline-start: auto;
-    order: 2;
+  flex-wrap: wrap;
+  row-gap: 0;
+  > .steady-rolls-reroll-chain {
+    flex: 1 0 100%;
+    min-block-size: var(--sr-row);
+    /* As a breakdown's divider: inside the box's padding, not edge to edge. */
+    & + .steady-rolls-reroll-chain { border-block-start: 1px solid var(--sr-line); }
   }
+  .steady-rolls-undo { margin-inline-start: auto; }
   .dice-rolls {
     align-items: center;
     display: flex;
@@ -2222,19 +2377,14 @@
     }
   }
   &.steady-rolls-undoable:is(:hover, :focus-visible)::after { content: "\f1da"; } /* fa-clock-rotate-left */
+  /* A value a reroll replaced, before the die that replaced it: no longer counted, so drawn as disabled (M3: grey,
+     38%). Pointed at or focused it is a way back, so it lights up (the rule above). No strikethrough. */
   &.steady-rolls-rerolled {
-    opacity: 0.6;
-    &:not(:hover, :focus-visible)::after {
-      --steady-rolls-line: transparent calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px),
-        transparent calc(50% + 1px);
-      background: linear-gradient(45deg, var(--steady-rolls-line)), linear-gradient(-45deg, var(--steady-rolls-line));
-      color: var(--dnd5e-color-maroon);
-      content: "";
-      inset: 3px;
-      position: absolute;
-    }
+    filter: grayscale(1);
+    opacity: 0.38;
+    transition: opacity var(--sr-fast);
   }
-  /* Only the die turns: its value and its cross stay upright. */
+  /* Only the die turns: its value and its icon stay upright. */
   &.steady-rolls-undoing {
     animation: steady-rolls-tumble 4s linear infinite reverse;
     > .steady-rolls-face {
@@ -2290,9 +2440,24 @@
 :is(.chat-log, .chat-popout) .message.compact .steady-rolls-landed {
   animation: steady-rolls-land var(--sr-medium, 250ms) var(--sr-ease, cubic-bezier(0.2, 0, 0, 1));
 }
+@keyframes steady-rolls-pip-fill {
+  from { border-color: var(--sr-muted); box-shadow: inset 0 0 0 0 var(--sr-pip); }
+}
+@keyframes steady-rolls-pip-drain {
+  from { border-color: var(--sr-pip-was); box-shadow: inset 0 0 0 0.3em var(--sr-pip-was); }
+  to { box-shadow: inset 0 0 0 0 var(--sr-pip-was); }
+}
+:is(.chat-log, .chat-popout) .message.compact {
+  .steady-rolls-filling { animation: steady-rolls-pip-fill var(--sr-medium, 250ms) var(--sr-ease, cubic-bezier(0.2, 0, 0, 1)); }
+  .steady-rolls-draining { animation: steady-rolls-pip-drain var(--sr-medium, 250ms) var(--sr-ease, cubic-bezier(0.2, 0, 0, 1)); }
+  .steady-rolls-faded-in { animation: steady-rolls-fade-in var(--sr-medium, 250ms) var(--sr-ease, cubic-bezier(0.2, 0, 0, 1)); }
+}
 @media (prefers-reduced-motion: reduce) {
   :is(.chat-log, .chat-popout) .message.compact :is(
     .steady-rolls-landed,
+    .steady-rolls-filling,
+    .steady-rolls-draining,
+    .steady-rolls-faded-in,
     .steady-rolls-spinner,
     button.dice-roll .steady-rolls-tumbling > i,
     .roll-breakdown li.roll.steady-rolls-tumbling

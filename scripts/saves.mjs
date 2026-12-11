@@ -7,7 +7,6 @@ import { MULTIPLIERS } from "./amounts.mjs";
 import { attempt, dropGroup, fewNames, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
 import { addTargets, pick, removedFrom, targetList } from "./list.mjs";
-import { abbreviation } from "./modes.mjs";
 
 /** Whom the Save button rolls for (list.mjs pick). */
 function candidates(card) {
@@ -120,11 +119,14 @@ export function withSaveList(Base) {
         ...targetList(this.parent, saveRows(this.parent, context.summaries?.filter(isSave) ?? [])),
         caption: {
           icon: "fa-shield-heart",
-          // One ability by full name ("Constitution save"); several, short ("Str / Dex save").
-          label: game.i18n.format("STEADY_ROLLS.Title.save", { ability: (keys.length === 1) ? (abilities[0] ?? "") : keys.map(abbreviation).filter(Boolean).join(" / ") }),
+          // "Save · Constitution · DC 15", as every caption (modes.mjs titleFrom); too long, they shorten (fitAbilities).
+          label: game.i18n.localize("STEADY_ROLLS.Title.save"),
           tooltip: game.i18n.format("DND5E.SavePromptTitle", { ability: abilities.join(" / ") }),
           // Replaces the damage's "On Save" line, which CSS hides.
-          context: dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null,
+          context: [
+            abilities.map(a => game.i18n.localize(a)).join(" / "),
+            dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null
+          ].filter(Boolean).join(" · ") || null,
           onSave: onSaveOf(activity)
         },
         saveButtons: context.buttonGroups?.rollSave?.entries ?? [],

@@ -39,16 +39,17 @@ function callOf(prompt, button) {
   const owner = !!actor?.isOwner;
   const dc = (prompt.parent.shouldDisplayChallenge || (concentration && owner)) ? Number(button.dc) || null : null;
   const system = { ability: button.ability, skill: button.skill, tool: button.tool, type: concentration ? "concentration" : null };
-  const [text, context] = titleFrom(kind, system, dc) ?? [];
+  const [text, context] = titleFrom(kind, system) ?? [];
   if ( !text ) return null;
-  const label = [text, context].filter(Boolean).join(" · ");
+  const dcText = dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null;
+  const label = [text, context, dcText].filter(Boolean).join(" · ");
   const waits = concentration && !prompt.broadcast && !owner;
   // Only for who observes the actor: the sheet shows it to them anyway.
   const bonus = (concentration && actor?.testUserPermission(game.user, "OBSERVER")) ? actor.system.attributes?.concentration?.save : null;
   const badge = Number.isFinite(bonus) ? `${bonus < 0 ? "−" : "+"}${Math.abs(bonus)}` : null;
   const later = prompt.broadcast ? game.user.isGM : !savesAreMine(actor);
   return {
-    kind, later, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge }, die: "die",
+    kind, later, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge }, die: "die", dc,
     label: format("STEADY_ROLLS.Roll.Call", { roll: label }),
     waiting: waits ? format("STEADY_ROLLS.Roll.Waiting", { name: actor?.name ?? "" }) : null
   };
