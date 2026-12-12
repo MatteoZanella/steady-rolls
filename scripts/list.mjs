@@ -8,7 +8,7 @@ import {
 import {
   INLINE, amountCell, amountLabel, damageSection, defenceChips, engineFor, matters, onAmount, onDefence, onMultiplier, section, takes
 } from "./amounts.mjs";
-import { appliedLine, applyButton, applyTargets, gaveTo, givenNames, undoAll, undoAllIcon, undoButton } from "./apply.mjs";
+import { appliedLine, applyButton, applyTargets, gaveTo, givenNames, stopPointing, undoAll, undoAllIcon, undoButton } from "./apply.mjs";
 import { changedAC, updateAC } from "./armor.mjs";
 import {
   DAMAGE_TYPES, MODULE_ID, actorOf, glyph, attempt, element, fewNames, format, hasDamage, inTurn, isOpen,
@@ -555,6 +555,7 @@ function fill(card) {
   for ( const part of list.querySelectorAll("[data-key] > :is(.steady-rolls-who, .steady-rolls-name, .steady-rolls-end)") ) part.inert = shown;
   const may = (!!damage && canApply) || (!!effects.length && givesEffects());
   const apply = html.querySelector(".steady-rolls-apply");
+  stopPointing(host);
   apply.replaceChildren();
   // Damage still to roll: show Apply disabled, since the effects go out with it.
   if ( pends ) {

@@ -4,7 +4,7 @@
  */
 import { savesAreMine } from "./access.mjs";
 import { TEMPLATES, attempt, format, named, summariesOn } from "./common.mjs";
-import { CAPTION_ICONS, titleFrom } from "./modes.mjs";
+import { CAPTION_ICONS, abilitiesIn, titleFrom } from "./modes.mjs";
 
 /** Whether a prompt asks for a concentration save. */
 function asksConcentration(prompt) {
@@ -49,7 +49,7 @@ function callOf(prompt, button) {
   const badge = Number.isFinite(bonus) ? `${bonus < 0 ? "−" : "+"}${Math.abs(bonus)}` : null;
   const later = prompt.broadcast ? game.user.isGM : !savesAreMine(actor);
   return {
-    kind, later, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge }, die: "die", dc,
+    kind, later, caption: { icon: CAPTION_ICONS[kind], text, context, label, badge, abilities: abilitiesIn(kind, system) }, die: "die", dc,
     label: format("STEADY_ROLLS.Roll.Call", { roll: label }),
     waiting: waits ? format("STEADY_ROLLS.Roll.Waiting", { name: actor?.name ?? "" }) : null
   };

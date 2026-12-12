@@ -16,11 +16,13 @@ const MAX_AGE = 30_000;
 /**
  * This window: a user may have several open, and only the one that rolled throws the dice. Kept in the tab's
  * session storage, so a reload is still the same window and can finish what it was throwing (finishThrows).
+ * Only a reload takes the stored one: a duplicated tab copies session storage, but is another window.
  */
 const CLIENT = (() => {
   const key = `${MODULE_ID}.client`;
   try {
-    const id = sessionStorage.getItem(key) ?? foundry.utils.randomID();
+    const reloaded = performance.getEntriesByType("navigation")[0]?.type === "reload";
+    const id = (reloaded && sessionStorage.getItem(key)) || foundry.utils.randomID();
     sessionStorage.setItem(key, id);
     return id;
   }

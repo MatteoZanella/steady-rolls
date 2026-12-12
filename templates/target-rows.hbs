@@ -13,7 +13,7 @@
     then the Save and Apply buttons. Context: targetList. --}}
 {{#with targetList}}
 <div class="steady-rolls-targets" {{#if caption}}data-steady-rolls-saves{{/if}}>
-    <div class="steady-rolls-caption">
+    <div class="steady-rolls-caption" {{#if caption.abilities}}data-steady-rolls-abilities="{{ caption.abilities }}"{{/if}}>
         {{#if caption}}
         {{#if caption.icon}}{{{ steady-rolls-icon caption.icon }}}{{/if}}<span {{#if caption.tooltip}}data-tooltip="{{ caption.tooltip }}"{{/if}}>{{ caption.label }}</span>{{#if caption.context}}<span class="steady-rolls-context">{{ caption.context }}</span>{{/if}}
         {{#with caption.onSave}}{{{ steady-rolls-icon icon "steady-rolls-on-save-icon" label=label }}}{{/with}}

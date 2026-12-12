@@ -155,36 +155,26 @@ function typesOf(roll) {
  * bonuses are taken out of the sum and shown each as its own chip, and a "+" adds one of that type.
  */
 function markDamage(message, root, summary, breakdowns, remove, plusFor) {
-  const located = locateResults(message, root, summary);
+  let located = null;
   const aggregated = breakdowns.length < message.rolls.length;
+  const drawn = new Set();
+  let fallback = null;
   breakdowns.forEach((breakdown, b) => {
-    for ( const part of breakdown.querySelectorAll(".tooltip-part:not(.constant-term)") ) {
-      const line = part.querySelector(".dice-rolls");
-      if ( !line ) continue;
-      const type = typeKeyOf(part);
-      const rolls = message.rolls.map((roll, index) => ({ roll, index })).filter(({ index }) => aggregated || (index === b));
+    const rolls = message.rolls.map((roll, index) => ({ roll, index })).filter(({ index }) => aggregated || (index === b));
+    const lines = [...breakdown.querySelectorAll(".tooltip-part:not(.constant-term)")]
+      .map(part => ({ part, line: part.querySelector(".dice-rolls"), type: typeKeyOf(part) }))
+      .filter(({ line }) => line);
+    // A line whose type isn't known (no icon, or a label CONFIG doesn't have) is taken as its roll's own type,
+    // after the known lines have drawn theirs, so a bonus added on it still shows, and can be removed.
+    lines.sort((a, b) => (a.type === null) - (b.type === null));
+    for ( const { part, line, type: known } of lines ) {
+      const owner = rolls.find(({ roll }) => typesOf(roll).has(known)) ?? rolls[0];
+      const type = known ?? owner?.roll.options.type ?? null;
       const bonuses = rolls.flatMap(({ roll, index }) => bonusesOf(roll)
-        .filter(bonus => (bonus.type ?? roll.options.type ?? null) === type)
+        .filter(bonus => !drawn.has(bonus.id) && ((bonus.type ?? roll.options.type ?? null) === type))
         .map(bonus => ({ bonus, index })));
-      unsum(line, bonuses.filter(({ bonus }) => isFlat(bonus)));
-      for ( const { bonus, index } of bonuses ) {
-        // One chip per bonus, after what was rolled, in the order they were added (dnd5e lists a type's dice
-        // last term first): its value, or its dice moved in with the values rerolls replaced.
-        const button = remove(index, bonus);
-        if ( isFlat(bonus) ) {
-          line.append(chipOf(bonus, null, button, "li"));
-          continue;
-        }
-        const dice = located.filter(r => r.key.startsWith(`b${bonus.id}#`) && (r.part === part)).map(r => r.item);
-        if ( !dice.length ) continue;
-        const moved = dice.flatMap(die => {
-          const replaced = [];
-          for ( let old = die.previousElementSibling; old?.matches(".steady-rolls-rerolled"); old = old.previousElementSibling ) replaced.unshift(old);
-          return [...replaced, die];
-        });
-        line.append(chipOf(bonus, moved, button, "li"));
-      }
-      const owner = rolls.find(({ roll }) => typesOf(roll).has(type)) ?? rolls[0];
+      drawChips(line, part, bonuses);
+      fallback ??= { line, part, rolls };
       const plus = owner ? plusFor(owner.index, type) : null;
       if ( !plus ) continue;
       const slot = element("li", "steady-rolls-add");
@@ -192,6 +182,38 @@ function markDamage(message, root, summary, breakdowns, remove, plusFor) {
       line.append(slot);
     }
   });
+  // A bonus no line took (its type no longer shown) goes on the first line, so it can still be removed.
+  if ( fallback ) drawChips(fallback.line, fallback.part, message.rolls.flatMap((roll, index) => bonusesOf(roll)
+    .filter(bonus => !drawn.has(bonus.id)).map(bonus => ({ bonus, index }))), true);
+
+  /** One chip per bonus, after what was rolled, in the order they were added (dnd5e lists a type's dice last term
+   * first): its value, or its dice moved in with the values rerolls replaced. */
+  function drawChips(line, part, bonuses, anywhere = false) {
+    unsum(line, bonuses.filter(({ bonus }) => isFlat(bonus) && !anywhere));
+    for ( const { bonus, index } of bonuses ) {
+      drawn.add(bonus.id);
+      const button = remove(index, bonus);
+      if ( isFlat(bonus) ) {
+        place(line, chipOf(bonus, null, button, "li"));
+        continue;
+      }
+      located ??= locateResults(message, root, summary);
+      const dice = located.filter(r => r.key.startsWith(`b${bonus.id}#`) && (anywhere || (r.part === part))).map(r => r.item);
+      const moved = dice.flatMap(die => {
+        const replaced = [];
+        for ( let old = die.previousElementSibling; old?.matches(".steady-rolls-rerolled"); old = old.previousElementSibling ) replaced.unshift(old);
+        return [...replaced, die];
+      });
+      place(line, chipOf(bonus, moved.length ? moved : null, button, "li"));
+    }
+  }
+}
+
+/** A chip at the end of its line, before the line's "+" if it has one. */
+function place(line, chip) {
+  const plus = line.querySelector(":scope > li.steady-rolls-add");
+  if ( plus ) plus.before(chip);
+  else line.append(chip);
 }
 
 /** Take flat bonuses out of the constant dnd5e summed them into ("+7" of a +5 and a +2 back to "+5"). */
@@ -226,7 +248,9 @@ function removeButton(message, index, bonus) {
   button.addEventListener("click", event => {
     event.stopPropagation();
     button.disabled = true;
-    attempt("remove the bonus", () => changeBonuses(message, index, "unbonus", list => list.filter(b => b.id !== bonus.id)));
+    // Refused or failed, the card isn't redrawn: the × works again.
+    attempt("remove the bonus", () => changeBonuses(message, index, "unbonus", list => list.filter(b => b.id !== bonus.id)))
+      .then(done => { if ( !done ) button.disabled = false; });
   });
   return button;
 }

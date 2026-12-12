@@ -135,6 +135,34 @@ describe("info card", () => {
     await vi.waitFor(() => expect(posted.system.steps).toHaveLength(2));
     expect(ChatMessage.implementation.create).toHaveBeenCalledTimes(1);
     expect(posted.system.steps.map(s => [s.before, s.after])).toEqual([[3, 9], [9, 14]]);
+    expect(posted.content.split("<br>")).toHaveLength(2);
+  });
+
+  it("posts a card of its own rather than grow another user's", async () => {
+    await load();
+    game.user.isGM = true;
+    const message = await attack(3);
+    nextFaces(9);
+    items(await render(message))[0].click();
+    await vi.waitFor(() => expect(ChatMessage.implementation.create).toHaveBeenCalledTimes(1));
+    const [data] = ChatMessage.implementation.create.mock.calls[0];
+    const theirs = game.messages.add(new Message({ ...data, author: "someone else" }));
+    nextFaces(14);
+    items(await render(message)).at(-1).click();
+    await vi.waitFor(() => expect(ChatMessage.implementation.create).toHaveBeenCalledTimes(2));
+    expect(theirs.system.steps).toHaveLength(1);
+  });
+
+  it("drops an undone step from the chain when the die is rerolled from the value before it", async () => {
+    const { rerollCardModel } = await load();
+    const message = await attack(2);
+    message.rolls[0].options[MODULE] = { rerolls: [{ id: "a" }, { id: "c" }] };
+    const step = (reroll, before, after) => ({ roll: 0, reroll, key: "d20", index: 0, faces: 20, before, after });
+    const Model = rerollCardModel();
+    const model = new Model({ message: message.id, steps: [step("a", 2, 5), step("b", 5, 3), step("c", 5, 6)] });
+    const chains = (await model._prepareContext({})).chains;
+    expect(chains.map(c => c.dice.map(d => [d.value, d.classes.includes("steady-rolls-rerolled")])))
+      .toEqual([[[2, true], [5, true], [6, false]]]);
   });
 
   it("is redrawn when its roll changes, other cards are not", async () => {

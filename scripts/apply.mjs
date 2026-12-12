@@ -52,7 +52,8 @@ export function applyButton(card, ready) {
 function pointsAt(button, card, keys) {
   let tokens = [];
   const show = event => {
-    hide(event);
+    pointing?.hide();
+    pointing = { host: card.host, hide };
     for ( const row of card.html.querySelectorAll(".steady-rolls-targets [data-key]") ) {
       if ( keys.includes(row.dataset.key) ) row.dataset.steadyRollsLinked = "";
     }
@@ -63,9 +64,18 @@ function pointsAt(button, card, keys) {
     card.html.querySelectorAll("[data-steady-rolls-linked]").forEach(row => delete row.dataset.steadyRollsLinked);
     for ( const token of tokens ) token._onHoverOut?.(event);
     tokens = [];
+    if ( pointing?.hide === hide ) pointing = null;
   };
   for ( const type of ["pointerenter", "focus"] ) button.addEventListener(type, show);
   for ( const type of ["pointerleave", "blur", "click"] ) button.addEventListener(type, hide);
+}
+
+/** The button pointed at or focused, if any, so a redraw that drops it can drop its hover too. */
+let pointing = null;
+
+/** Before a card's apply controls are redrawn: they go without a pointerleave, so take their hover off. */
+export function stopPointing(host) {
+  if ( pointing?.host === host ) pointing.hide();
 }
 
 /** A listed target's token on the scene: the token itself, or the actor's first. */

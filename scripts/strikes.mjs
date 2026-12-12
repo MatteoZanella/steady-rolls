@@ -285,6 +285,9 @@ function waitingRoll(host, usage, activity) {
   return pendingRoll(host, usage, activity, healing);
 }
 
+/** Usage models asked for their buttons without this module's "again" change (strikeButtonGroups adds its own). */
+const bare = new WeakSet();
+
 /** Usage card: buttons below the rolls, "again" once used; shows only its own rolls. */
 export function withStrikeUsage(Base) {
   const Subclass = class extends Base {
@@ -295,7 +298,8 @@ export function withStrikeUsage(Base) {
 
     /** @override */
     _prepareButtons() {
-      return this.strikeButtons(super._prepareButtons().map(relabel), this.parent);
+      const buttons = super._prepareButtons().map(relabel);
+      return bare.has(this) ? buttons : this.strikeButtons(buttons, this.parent);
     }
 
     /** @inheritDoc */
@@ -332,7 +336,11 @@ export function withStrikeUsage(Base) {
 
     /** Button groups for a strike card (attack actions) or a damage card (its "again" button). */
     strikeButtonGroups(host) {
-      const buttons = Base.prototype._prepareButtons.call(this).map(relabel);
+      // The whole chain, other modules' subclasses included, with only this class's own change left out.
+      bare.add(this);
+      let buttons;
+      try { buttons = this._prepareButtons(); }
+      finally { bare.delete(this); }
       const context = {
         buttons: isOwnCard(host)
           ? buttons.filter(b => ONE_SHOT[b.action] === host.type).map(b => again(b, AGAIN_ACTION))

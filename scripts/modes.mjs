@@ -435,6 +435,16 @@ export function typeFrom(kind, system) {
   return detail ? `${ability} (${detail})` : ability;
 }
 
+/**
+ * The abilities a d20 test's caption names (typeFrom), as keys ("dex"), for a caption's data-steady-rolls-abilities:
+ * only they shorten when it is too long (steady-rolls.mjs fitAbilities), never an item's name or a flavor.
+ * @returns {string|null}
+ */
+export function abilitiesIn(kind, system) {
+  if ( !["check", "save"].includes(kind) || ["death", "concentration"].includes(system.type) ) return null;
+  return CONFIG.DND5E.abilities[system.ability] ? system.ability : null;
+}
+
 /** Caption icons by message type; the attack's is set by strikes.mjs. */
 export const CAPTION_ICONS = { check: "fa-dice-d20", save: "fa-shield-heart", hitDie: "fa-heart-pulse", hitPoints: "fa-heart-pulse" };
 
@@ -457,6 +467,8 @@ export function abbreviation(key) {
 /** A roll's caption; its icon's tooltip reads it whole. */
 function caption(message, [name, detail], text) {
   const p = element("p", "steady-rolls-caption");
+  const abilities = abilitiesIn(message.type, message.system ?? {});
+  if ( abilities ) p.dataset.steadyRollsAbilities = abilities;
   const full = text || [name, detail].filter(Boolean).join(" · ");
   const icon = CAPTION_ICONS[message.type];
   if ( icon ) {

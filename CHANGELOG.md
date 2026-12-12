@@ -48,6 +48,7 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Cover changes update past attacks.
 - Dice So Nice: stuck hidden rolls, double throws; reloading while the dice roll no longer leaves them rolling.
 - Double-clicked attacks numbered apart.
+- Buttons other modules add to usage cards stay on attack and damage cards.
 - Macros skipping the dialog keep skipping it.
 - Card summaries off: dnd5e's trays kept.
 

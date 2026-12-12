@@ -1,2 +1,2 @@
 {{!-- A roll box's first line. Context: { icon, text, label (icon tooltip), context, badge (modifier of a roll still to make) }. --}}
-<p class="steady-rolls-caption">{{#if icon}}{{{ steady-rolls-icon icon label=label }}}{{/if}}<span>{{ text }}</span>{{#if context}}<span class="steady-rolls-context">{{ context }}</span>{{/if}}{{#if badge}}<span class="steady-rolls-badge">{{ badge }}</span>{{/if}}</p>
+<p class="steady-rolls-caption" {{#if abilities}}data-steady-rolls-abilities="{{ abilities }}"{{/if}}>{{#if icon}}{{{ steady-rolls-icon icon label=label }}}{{/if}}<span>{{ text }}</span>{{#if context}}<span class="steady-rolls-context">{{ context }}</span>{{/if}}{{#if badge}}<span class="steady-rolls-badge">{{ badge }}</span>{{/if}}</p>

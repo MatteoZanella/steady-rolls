@@ -4,7 +4,7 @@
  */
 import { MODULE_ID, TEMPLATES, attempt, element, labelled } from "./common.mjs";
 import { diceLanded } from "./dice.mjs";
-import { replaceRoll, titleFrom, titleOf } from "./modes.mjs";
+import { abilitiesIn, replaceRoll, titleFrom, titleOf } from "./modes.mjs";
 import { redraw } from "./redraw.mjs";
 import { buildSame, canChange, dieOf, evaluateWith, locateResults, rebuildKind, resultAt } from "./rebuild.mjs";
 
@@ -121,21 +121,27 @@ async function reroll(message, rollIndex, key, index) {
   const step = {
     roll: rollIndex, reroll: entry.id, key, index, faces: dieOf(done.old, key).faces, before: entry.old, after: entry.new
   };
-  // The newest message is this roll's card, and this user may change it: the step joins it.
+  // The newest message is this user's card of this roll: the step joins it. Another user's (a GM may change any
+  // card) would show the reroll under their name.
   const last = game.messages.contents.at(-1);
-  if ( (last?.type === REROLL_TYPE) && (last.system.message === message.id) && last.canUserModify(game.user, "update") ) {
-    await last.update({ "system.steps": [...stepsOf(last.system), step] });
+  if ( (last?.type === REROLL_TYPE) && (last.system.message === message.id) && last.isAuthor ) {
+    const steps = [...stepsOf(last.system), step];
+    await last.update({ "system.steps": steps, content: contentOf(message, steps) });
     return;
   }
-  // The content is shown only if the module is disabled.
-  const content = game.i18n.format("STEADY_ROLLS.Reroll.Card", {
-    user: game.user.name, faces: step.faces, label: rollLabel(message), old: entry.old, new: entry.new
-  });
   // The roll's speaker, not getSpeaker(), which would take a controlled token first.
   await ChatMessage.implementation.create({
-    type: REROLL_TYPE, system: { message: message.id, steps: [step] }, content, whisper: message.whisper, blind: message.blind,
-    speaker: { ...message.speaker }
+    type: REROLL_TYPE, system: { message: message.id, steps: [step] }, content: contentOf(message, [step]),
+    whisper: message.whisper, blind: message.blind, speaker: { ...message.speaker }
   });
+}
+
+/** A card's plain content, one line per step: shown only if the module is disabled. */
+function contentOf(message, steps) {
+  const label = rollLabel(message);
+  return steps.map(step => game.i18n.format("STEADY_ROLLS.Reroll.Card", {
+    user: game.user.name, faces: step.faces, label, old: step.before, new: step.after
+  })).join("<br>");
 }
 
 /**
@@ -188,12 +194,16 @@ function rollLabel(message) {
   return rollTitle(message).filter(Boolean).join(" · ");
 }
 
-/** A card's steps, oldest first; a card from before chains holds one in its own fields. */
+/**
+ * A card's steps, oldest first. A card from before chains holds one in its own fields, without its die: that is
+ * looked up on the roll, so a later reroll of the same die joins its chain.
+ */
 function stepsOf(system) {
   if ( system.steps?.length ) return system.steps;
   if ( !system.reroll ) return [];
   const { roll, reroll, faces, before, after } = system;
-  return [{ roll, reroll, faces, before, after }];
+  const entry = rerollsOf(system.target?.rolls[roll]).find(e => e.id === reroll);
+  return [{ roll, reroll, key: entry?.key, index: entry?.index, faces, before, after }];
 }
 
 /** A die drawn with the classes Foundry's breakdowns use; a value no longer counted is drawn as disabled. */
@@ -210,15 +220,20 @@ function dieChip(faces, value, replaced) {
  * Only the value the die shows now is drawn as counted; Undo takes back the chain's latest step still on the roll.
  */
 function chainsOf(steps, message) {
-  const chains = new Map();
+  const live = new Set(message?.rolls.flatMap(roll => rerollsOf(roll).map(e => e.id)) ?? []);
+  const dice = new Map();
   for ( const step of steps ) {
     const id = `${step.roll}|${step.key ?? ""}|${step.index ?? ""}`;
-    if ( !chains.has(id) ) chains.set(id, []);
-    chains.get(id).push(step);
+    if ( !dice.has(id) ) dice.set(id, [[]]);
+    const chains = dice.get(id);
+    let chain = chains.at(-1);
+    // A step taken after an undo starts from an earlier value: the undone steps it replaced leave the chain.
+    // If it still doesn't follow (the die changed some other way), it starts a chain of its own.
+    while ( chain.length && (chain.at(-1).after !== step.before) && !live.has(chain.at(-1).reroll) ) chain.pop();
+    if ( chain.length && (chain.at(-1).after !== step.before) ) chains.push(chain = []);
+    chain.push(step);
   }
-  return [...chains.values()].map(chain => {
-    const roll = message?.rolls[chain[0].roll];
-    const live = new Set(rerollsOf(roll).map(e => e.id));
+  return [...dice.values()].flat().filter(chain => chain.length).map(chain => {
     const kept = chain.filter(step => live.has(step.reroll));
     const values = [chain[0].before, ...chain.map(step => step.after)];
     // The value shown now: the latest step kept, else the first value.
@@ -279,7 +294,10 @@ export function rerollCardModel() {
       const reroll = game.i18n.localize("STEADY_ROLLS.Reroll.Title");
       const [text, context = null] = message ? rollTitle(message) : [this.label || reroll];
       return {
-        caption: { icon: "fa-rotate", text, context, label: [reroll, text, context].filter(Boolean).join(" · ") },
+        caption: {
+          icon: "fa-rotate", text, context, label: [reroll, text, context].filter(Boolean).join(" · "),
+          abilities: message ? abilitiesIn(message.type, message.system ?? {}) : null
+        },
         chains: chainsOf(stepsOf(this), message)
       };
     }

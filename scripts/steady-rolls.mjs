@@ -162,30 +162,30 @@ function glideTypes(message, html) {
 }
 
 /**
- * Captions name abilities in full ("Dexterity"); each becomes a span that knows its short form ("Dex"), and a caption
- * too long for its line shows the short forms instead of cutting itself with "…" (fitAbilities).
+ * Captions name abilities in full ("Dexterity"); the ones a caption made itself (its data-steady-rolls-abilities, never
+ * an item's name or a flavor) become spans that know their short form ("Dex"), and a caption too long for its line
+ * shows the short forms instead of cutting itself with "…" (fitAbilities).
  */
 function markAbilities(html) {
-  const names = new Map(Object.values(CONFIG.DND5E.abilities ?? {})
-    .map(a => [game.i18n.localize(a.label ?? ""), game.i18n.localize(a.abbreviation ?? "").capitalize()])
-    .filter(([name, short]) => name && short));
-  if ( !names.size ) return;
-  const pattern = new RegExp(`\\b(${[...names.keys()].join("|")})\\b`);
-  const captions = [...html.querySelectorAll(".steady-rolls-caption")];
+  const captions = [...html.querySelectorAll("[data-steady-rolls-abilities]")];
   for ( const caption of captions ) {
-    const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT);
-    const texts = [];
-    while ( walker.nextNode() ) {
-      const node = walker.currentNode;
-      if ( pattern.test(node.data) && !node.parentElement.closest(".steady-rolls-ability") ) texts.push(node);
-    }
-    for ( const text of texts ) {
-      text.replaceWith(...text.data.split(pattern).map((part, i) => {
-        if ( !(i % 2) ) return part;
-        const span = element("span", "steady-rolls-ability", { textContent: part });
-        Object.assign(span.dataset, { full: part, short: names.get(part) });
-        return span;
-      }));
+    for ( const key of caption.dataset.steadyRollsAbilities.split(",") ) {
+      const ability = CONFIG.DND5E.abilities[key];
+      const full = game.i18n.localize(ability?.label ?? "");
+      const short = game.i18n.localize(ability?.abbreviation ?? "").capitalize();
+      if ( !full || !short ) continue;
+      // Its first mention in the caption's context, as plain text: no pattern, so any language's names match.
+      const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT);
+      while ( walker.nextNode() ) {
+        const text = walker.currentNode;
+        const at = text.data.indexOf(full);
+        if ( (at < 0) || !text.parentElement.closest(".steady-rolls-context") || text.parentElement.closest(".steady-rolls-ability") ) continue;
+        const span = element("span", "steady-rolls-ability", { textContent: full });
+        Object.assign(span.dataset, { full, short });
+        text.splitText(at + full.length);
+        text.splitText(at).replaceWith(span);
+        break;
+      }
     }
   }
   const fitted = captions.filter(c => c.querySelector(".steady-rolls-ability"));

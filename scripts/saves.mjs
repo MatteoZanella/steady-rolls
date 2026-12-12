@@ -127,6 +127,7 @@ export function withSaveList(Base) {
             abilities.map(a => game.i18n.localize(a)).join(" / "),
             dc ? `${game.i18n.localize("DND5E.AbbreviationDC")} ${dc}` : null
           ].filter(Boolean).join(" · ") || null,
+          abilities: keys.join(",") || null,
           onSave: onSaveOf(activity)
         },
         saveButtons: context.buttonGroups?.rollSave?.entries ?? [],

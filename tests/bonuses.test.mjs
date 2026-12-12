@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { D20Roll, DamageRoll, nextFaces } from "./helpers/foundry.mjs";
+import { D20Roll, DamageRoll, Message, nextFaces } from "./helpers/foundry.mjs";
 
 const MODULE = "steady-rolls";
 
@@ -88,5 +88,21 @@ describe("bonuses after the roll", () => {
     const fire = await rebuilt(old, [{ id: "fire", sign: "+", term: "1d4", type: "fire" }]);
     expect(fire.formula).toMatch(/1d4\[fire\]$/);
     expect(fire.total).toBe(6 + 3 + 3);
+  });
+
+  it("shows a damage bonus whose type no line is known by, so it can still be removed", async () => {
+    (await import("../scripts/settings.mjs")).registerSettings();
+    const { decorateBonuses } = await import("../scripts/bonuses.mjs");
+    const roll = await rebuilt(await damage([6]), [{ id: "flat", sign: "+", term: "2" }]);
+    roll.options.type = "fire";
+    const message = game.messages.add(new Message({ type: "damage", author: game.user.id, rolls: [roll] }));
+    // A line without a type icon: its type isn't known.
+    document.body.innerHTML = `<div class="card"><div class="roll-breakdown"><section class="tooltip-part">
+      <ol class="dice-rolls"><li class="roll die d8">6</li><li class="constant"><span class="sign">+</span>5</li></ol>
+    </section></div></div>`;
+    decorateBonuses(message, document.querySelector(".card"));
+    const chip = document.querySelector(".steady-rolls-bonus");
+    expect(chip?.querySelector(".steady-rolls-remove-bonus")).not.toBeNull();
+    expect(document.querySelector("li.constant:not(.steady-rolls-bonus)").textContent).toBe("+3");
   });
 });
