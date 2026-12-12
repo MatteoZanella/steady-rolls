@@ -1,4 +1,4 @@
-/** A target list folding to pills and opening to rows (list.mjs): each target glides between the two. */
+/** Layout animations: a target list folding to pills and back (fold.mjs), a "+" growing into its field (bonuses.mjs). */
 
 /** Material 3 medium duration and emphasized curve; matches the stylesheet's --sr-medium and --sr-ease. */
 const FOLDING = { duration: 250, easing: "cubic-bezier(0.2, 0, 0, 1)" };
@@ -15,63 +15,7 @@ const MORPH_PARTS = [
 const MORPH_FADES = ":scope > :is(.steady-rolls-outcome, .steady-rolls-glance), :scope > .steady-rolls-name > .steady-rolls-defences, "
   + ":scope > .steady-rolls-end > .steady-rolls-marks";
 
-/** Material 3 emphasized decelerate, medium-long duration. */
-const ENTERING = { duration: 350, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" };
-
 const still = () => !document.body?.animate || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-/** Material 3 short duration, standard curve: as the stylesheet's transitions. */
-const RESHAPING = { duration: 150, easing: "cubic-bezier(0.2, 0, 0, 1)" };
-
-/** What reshape plays: corners, colours and padding (an optically centred icon moves with its shape). */
-const LOOK = [
-  "borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius", "paddingLeft", "paddingRight",
-  "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "color"
-];
-
-/** A control's current look, for reshape to play from; none if it isn't shown. */
-export function lookOf(element) {
-  if ( !element?.isConnected || !element.getClientRects().length ) return null;
-  const style = getComputedStyle(element);
-  return Object.fromEntries(LOOK.map(property => [property, style[property]]));
-}
-
-/**
- * Play a redrawn control from its old copy's look to its own, as a transition would.
- * The end is left to the element's own style, so it can start before the copy is put in.
- */
-export function reshape(element, from) {
-  if ( !from || still() ) return;
-  if ( element.isConnected ) {
-    const to = lookOf(element);
-    if ( !to || LOOK.every(property => from[property] === to[property]) ) return;
-  }
-  element.animate([{ ...from, offset: 0 }], RESHAPING);
-}
-
-/** How far each element sits from its box's end (inline-end edge, in px); null where either isn't shown. */
-export function endOffsetsOf(elements, boxOf) {
-  return elements.map(element => {
-    const box = boxOf(element);
-    if ( !element.getClientRects().length || !box?.getClientRects().length ) return null;
-    return box.getBoundingClientRect().right - element.getBoundingClientRect().right;
-  });
-}
-
-/**
- * Glide each element from where its old copy sat in its box to where it sits now (FLIP), as a redraw
- * moves it: a damage's types when its "Roll" goes and when its total lands. Returns where they sit now.
- */
-export function glideFrom(elements, boxOf, was) {
-  const now = endOffsetsOf(elements, boxOf);
-  if ( !was || still() ) return now;
-  elements.forEach((element, i) => {
-    const shift = (was[i] == null) || (now[i] == null) ? 0 : now[i] - was[i];
-    if ( Math.abs(shift) < 0.5 ) return;
-    element.animate([{ translate: `${shift}px 0` }, { translate: "0 0" }], FOLDING);
-  });
-  return now;
-}
 
 /**
  * Grow a control into the container it opens, from the width it had (M3 container transform): a "+" into the
@@ -99,27 +43,6 @@ export function shrinkTo(element, width) {
 export function turn(icon, from, to) {
   if ( still() || !icon ) return;
   icon.animate([{ rotate: from }, { rotate: to }], FOLDING);
-}
-
-/** Run a task once an element is in the document (a card is filled before it joins the log); gives up after a few frames. */
-export function whenShown(element, task, frames = 10) {
-  const step = left => requestAnimationFrame(() => {
-    if ( element.isConnected ) task();
-    else if ( left ) step(left - 1);
-  });
-  step(frames);
-}
-
-/** Bring a button in beside another in a two-column grid (Undo all beside Apply), its column opening from nothing. */
-export function enterBeside(grid, button) {
-  if ( still() ) return;
-  const { columnGap } = getComputedStyle(grid);
-  const width = button.getBoundingClientRect().width;
-  grid.animate([
-    { gridTemplateColumns: "minmax(0, 1fr) 0px", columnGap: "0px" },
-    { gridTemplateColumns: `minmax(0, 1fr) ${width}px`, columnGap }
-  ], ENTERING);
-  button.animate([{ opacity: 0, scale: "0.6" }, { opacity: 1, scale: "1" }], ENTERING);
 }
 
 /**

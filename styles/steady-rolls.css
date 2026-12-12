@@ -244,7 +244,7 @@
     font-weight: bold;
     margin: 0;
     min-block-size: var(--sr-chip);
-    min-inline-size: 0; /* Never wider than its box: a long caption shortens its abilities (fitAbilities), then cuts. */
+    min-inline-size: 0; /* Never wider than its box: a long caption cuts with "…". */
     > .steady-rolls-tool:first-of-type { margin-inline-start: auto; }
     /* The context (a count, a DC) is never cut: the name before it shrinks. */
     > .steady-rolls-context { flex: none; }

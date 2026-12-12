@@ -101,7 +101,7 @@ describe("the Save button", () => {
 describe("a save card's two buttons", () => {
   it("split the GM's selection: Roll for the creature (listed or not), Add for a player's character, which its player rolls", async () => {
     game.user.isGM = true;
-    const { pick } = await import("../scripts/list.mjs");
+    const { pick } = await import("../scripts/picking.mjs");
     const piece = (id, hasPlayerOwner) => ({ name: id, actor: { uuid: `Actor.${id}`, isOwner: true, hasPlayerOwner }, document: { uuid: `Scene.s.Token.${id}` } });
     const [akra, spawn, ghost] = [piece("akra", true), piece("spawn", false), piece("ghost", false)];
     const card = saveCard([], [ghost.document.uuid, akra.document.uuid]);
@@ -116,7 +116,7 @@ describe("a save card's two buttons", () => {
 
   it("are one for a mixed selection: some to roll for and some only to add, the GM's Add adds all of them, rolling none", async () => {
     game.user.isGM = true;
-    const { pick } = await import("../scripts/list.mjs");
+    const { pick } = await import("../scripts/picking.mjs");
     const piece = (id, hasPlayerOwner) => ({ name: id, actor: { uuid: `Actor.${id}`, isOwner: true, hasPlayerOwner }, document: { uuid: `Scene.s.Token.${id}` } });
     const [merric, ghost, krusk] = [piece("merric", false), piece("ghost", false), piece("krusk", true)];
     const card = saveCard([], []);

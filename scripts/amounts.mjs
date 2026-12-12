@@ -192,14 +192,20 @@ function amountNodes(calc) {
   return nodes;
 }
 
-/** An amount's cell: a value. For who may apply, list.mjs makes it the row's Apply, or its Undo once given. */
-export function amountCell(engine, taken) {
+/**
+ * An amount's cell. With `act` (rows.mjs rowAct: for who may act on the row) the amount is the row's Apply, or its
+ * Undo once given, a button saying so; else a value.
+ * @param {{ kind: "apply"|"undo", label: string }|null} [act]
+ */
+export function amountCell(engine, taken, act = null) {
   const { calc, applied, set } = taken;
   const nodes = [];
+  const tag = act ? "button" : "span";
   let amount;
+  let byHand = null;
   if ( applied ) {
     const given = { total: applied.amount, temp: applied.temp };
-    amount = element("span", "steady-rolls-amount", {
+    amount = element(tag, "steady-rolls-amount", {
       ariaLabel: format("STEADY_ROLLS.Amount.Given", { amount: amountLabel(given) })
     });
     amount.append(...amountNodes(given));
@@ -212,18 +218,22 @@ export function amountCell(engine, taken) {
   else {
     const nothing = !matters(calc);
     const label = amountLabel(calc);
-    amount = element("span", "steady-rolls-amount", {
+    amount = element(tag, "steady-rolls-amount", {
       ariaLabel: nothing ? format("STEADY_ROLLS.Amount.Nothing", { amount: label }) : label
     });
     amount.append(...amountNodes(calc));
-    const byHand = set ? format("STEADY_ROLLS.Amount.Set", { multiplier: multiplierName(engine, taken.options.multiplier) }) : null;
+    byHand = set ? format("STEADY_ROLLS.Amount.Set", { multiplier: multiplierName(engine, taken.options.multiplier) }) : null;
     if ( set ) amount.dataset.steadyRollsSet = "";
-    if ( byHand ) {
-      amount.dataset.tooltip = byHand;
-      amount.ariaDescription = byHand;
-    }
+    if ( byHand ) amount.ariaDescription = byHand;
     setState(amount, nothing ? "nothing" : "apply");
   }
+  if ( act ) {
+    amount.type = "button";
+    amount.dataset.steadyRollsAct = act.kind;
+    amount.ariaLabel = act.label;
+  }
+  const tooltip = [byHand, act?.label].filter(Boolean).join("<br>");
+  if ( tooltip ) amount.dataset.tooltip = tooltip;
   const kind = kindOf(engine);
   if ( kind ) amount.prepend(kind);
   return [...nodes, amount];

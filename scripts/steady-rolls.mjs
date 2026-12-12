@@ -7,7 +7,7 @@
  * - rebuild.mjs: rolls rebuilt with their dice kept
  * - dice.mjs: results masked while Dice So Nice rolls
  * - labels.mjs: bonus names in d20 breakdowns
- * - list.mjs: a card's target list and Apply
+ * - list.mjs: a card's target list (picking.mjs whom it acts on, rows.mjs its rows, fold.mjs folding, foot.mjs its buttons)
  * - saves.mjs: a save card's save list and Save button
  * - concentration.mjs: prompt cards as roll boxes; concentration saves folded in
  * - hitdice.mjs: hit dice rolled on one card
@@ -16,8 +16,7 @@
  * - targets.mjs: area template targeting and aids
  * - settings.mjs: settings and menus
  */
-import { MODULE_ID, TEMPLATES, element, glyph, memoOf, named, summariesOn } from "./common.mjs";
-import { glideFrom, lookOf, reshape, whenShown } from "./morph.mjs";
+import { MODULE_ID, TEMPLATES, element, glyph, named, summariesOn } from "./common.mjs";
 import { finishThrows, landNumbers, markLanded, markRolling, maskRolling, onDiceSoNicePreProcess, playDice } from "./dice.mjs";
 import { labelBreakdowns, onPostBuildD20, onPreRollInitiative } from "./labels.mjs";
 import { collapseHitDice, decorateRolls } from "./modes.mjs";
@@ -28,9 +27,11 @@ import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } fro
 import { decorateBonuses } from "./bonuses.mjs";
 import { markAbilities } from "./captions.mjs";
 import { onPreApplyDamage } from "./applied.mjs";
-import { onPreCreateSelfTarget, onTargetsChanged, refreshNewcomers, showAmounts, withTargetList } from "./list.mjs";
+import { refreshFeet } from "./foot.mjs";
+import { showAmounts, withTargetList } from "./list.mjs";
+import { onPreCreateSelfTarget, onTargetsChanged } from "./picking.mjs";
 import { onActorChange, onEffectChange, onItemChange } from "./redraw.mjs";
-import { onSaveCardRoll, refreshSaveSubjects, withSaveList } from "./saves.mjs";
+import { onSaveCardRoll, withSaveList } from "./saves.mjs";
 import { withConcentrationResult, withConcentrationSave } from "./concentration.mjs";
 import { onPreCreateHitDie } from "./hitdice.mjs";
 import { onPreRoll, onPreUseActivity, registerSettings } from "./settings.mjs";
@@ -57,16 +58,32 @@ function withSummaryTemplate(Base, summaryTemplate) {
   return named(Subclass, Base);
 }
 
+/**
+ * How a message's rolls are drawn, in order; each step is (message, root, summary) and may rely on the ones before it.
+ * Only steps here change a roll's markup.
+ */
+const DECORATIONS = [
+  // Names dnd5e's breakdown terms, while they still match the roll's terms one to one.
+  labelBreakdowns,
+  // Each roll's box: bar, total, mode controls.
+  decorateRolls,
+  // Replaced values beside their dice, and rerollable dice; needs the boxes.
+  decorateRerolls,
+  // Bonus chips and "+": after the modifiers' labels, and after the dice with their reroll history.
+  decorateBonuses,
+  // Hides results still rolling, on the markup as drawn so far.
+  maskRolling,
+  // Totals landing from a roll this client saw rolling; needs the masks.
+  markLanded,
+  // Hit dice merged into one box: after every roll is decorated, so each keeps its reroll.
+  collapseHitDice,
+  // Last: numbers that changed land, compared on their final text.
+  landNumbers
+];
+
 /** Decorate a message's rolls inside `root`: its card, or `summary`, the summary it is folded into in another card. */
 function decorate(message, root, summary = null) {
-  labelBreakdowns(message, root, summary);
-  decorateRolls(message, root, summary);
-  decorateRerolls(message, root, summary);
-  decorateBonuses(message, root, summary);
-  maskRolling(message, root, summary);
-  markLanded(message, root, summary);
-  collapseHitDice(message, root, summary);
-  landNumbers(message, root, summary);
+  for ( const step of DECORATIONS ) step(message, root, summary);
 }
 
 /** dnd5e's description header (a div with a click action) as an accessible disclosure button. */
@@ -93,7 +110,7 @@ function discloseHeader(html) {
 function markButtonRows(html) {
   const actions = game.i18n.localize("DND5E.CHATMESSAGE.Row.Additional");
   // The card's next step: its first roll button, while nothing is rolled on it yet.
-  const rolled = !!html.querySelector(".message-content > :is(.card-summary, .steady-rolls-save-roll)");
+  const rolled = !!html.querySelector(".message-content > .card-summary, .message-content > .steady-rolls-foot > .steady-rolls-save-roll");
   for ( const row of html.querySelectorAll("section.icon-row:has(> ul > li > button)") ) {
     const icon = row.querySelector(":scope > i");
     const additional = icon?.ariaLabel ? (icon.ariaLabel === actions) : !!icon?.classList.contains("fa-toolbox");
@@ -115,7 +132,7 @@ function nameHeader(message, html) {
 
 /**
  * Move dnd5e's delete button of a folded roll (in the summary's first child, wherever that is) into the
- * roll's own box (list.mjs moveSave drops it in a target's row, where the avatar's trash stands for it).
+ * roll's own box (rows.mjs moveSave drops it in a target's row, where the avatar's trash stands for it).
  */
 function leadDelete(summary) {
   const button = summary.querySelector(".message-delete");
@@ -129,37 +146,21 @@ function leadDelete(summary) {
 
 /** What reveals controls on hover (CSS). */
 const HOVERS = ".steady-rolls-roll, .steady-rolls-target";
-const RESHAPES = ".steady-rolls-segmented > .steady-rolls-mode, .steady-rolls-resist-face, .steady-rolls-drawer .multiplier-button";
-/** A damage's types, which move as its "Roll" goes and its total lands: they glide there. */
-const GLIDES = ".steady-rolls-roll:not([data-steady-rolls-d20]) > .steady-rolls-bar .steady-rolls-types";
-const boxOfType = types => types.closest(".steady-rolls-roll");
 
 /**
  * What a message about to be redrawn would lose in its new copy, read from the copy in view: what the
- * pointer is over (a copy put in under a still pointer isn't :hover until it moves) and each
- * switching control's look. Returns what puts both on the new copy.
+ * pointer is over (a copy put in under a still pointer isn't :hover until it moves). Returns what puts it on the new copy.
  */
 function carryOver(message) {
   const copies = [...document.querySelectorAll(`.message[data-message-id="${CSS.escape(message.id)}"]`)];
   const old = copies.find(c => c.matches(":hover")) ?? copies.find(c => c.getClientRects().length);
   if ( !old ) return () => {};
   const hovered = [...old.querySelectorAll(HOVERS)].map(node => node.matches(":hover"));
-  const looks = [...old.querySelectorAll(RESHAPES)].map(lookOf);
   return html => {
     const held = [...html.querySelectorAll(HOVERS)].filter((node, i) => hovered[i]);
     for ( const node of held ) node.dataset.steadyRollsHover = "";
     if ( held.length ) document.addEventListener("pointermove", () => held.forEach(node => delete node.dataset.steadyRollsHover), { once: true, capture: true });
-    html.querySelectorAll(RESHAPES).forEach((node, i) => reshape(node, looks[i]));
   };
-}
-
-/**
- * A damage's types glide from where they were last shown to where its redraw puts them. Kept in the
- * memo, not read from the old copy: a redraw overtaken by a later one must not replay a stale place.
- */
-function glideTypes(message, html) {
-  const memo = memoOf(message);
-  whenShown(html, () => (memo.typeEnds = glideFrom([...html.querySelectorAll(GLIDES)], boxOfType, memo.typeEnds)));
 }
 
 /** Whether dnd5e shows this message inside its usage card (as ChatMessage5e#renderHTML). */
@@ -247,6 +248,36 @@ function withFoldedRolls(Base) {
   return named(Subclass, Base);
 }
 
+/**
+ * dnd5e.renderChatMessage: how a card is drawn, in order. The card's own pieces come from templates (data-driven);
+ * these steps patch what dnd5e drew (ARCHITECTURE.md "Markup").
+ */
+function renderCard(message, html) {
+  // First, from the copy still in view: what the new copy would lose (its hover).
+  const restore = carryOver(message);
+  // A plain roll (/r 5d10 + 5): drawn as the module's roll boxes, under dnd5e's name header.
+  if ( (message.type === "base") && html.querySelector(".message-content > .dice-roll") ) {
+    html.classList.add("steady-rolls-plain", "compact");
+    nameHeader(message, html);
+  }
+  // Before any roll is decorated: which row is the card's next step is read from what dnd5e drew.
+  markButtonRows(html);
+  discloseHeader(html);
+  // The card's rolls, then the rolls folded into it, each in its summary.
+  decorate(message, html);
+  for ( const summary of html.querySelectorAll(".card-summary[data-message-id]") ) {
+    const folded = game.messages.get(summary.dataset.messageId);
+    if ( folded ) decorate(folded, summary, summary);
+    leadDelete(summary);
+  }
+  // The target list after the rolls: it takes the saves' decorated breakdowns and controls into its rows' drawers.
+  showAmounts(message, html);
+  // Captions once everything is in place, as they fit their line.
+  markAbilities(html);
+  // Last: the old copy's hover onto the new.
+  restore(html);
+}
+
 /** Extend what is registered, so modules doing the same stack instead of replacing each other. */
 function register(config) {
   const models = config.ChatMessage?.dataModels;
@@ -293,28 +324,8 @@ Hooks.once("init", () => {
   Hooks.on("preCreateChatMessage", onPreCreateHitDie);
   Hooks.on("preCreateChatMessage", onPreCreateMessage);
   Hooks.on("preCreateChatMessage", onPreCreateSelfTarget);
-  // dnd5e renders its cards after renderChatMessageHTML, so its own hook is used. The list comes last:
-  // it takes the saves' breakdowns and controls into its rows' drawers.
-  Hooks.on("dnd5e.renderChatMessage", (message, html) => {
-    const restore = carryOver(message);
-    // A plain roll (/r 5d10 + 5): drawn as the module's roll boxes, under dnd5e's name header.
-    if ( (message.type === "base") && html.querySelector(".message-content > .dice-roll") ) {
-      html.classList.add("steady-rolls-plain", "compact");
-      nameHeader(message, html);
-    }
-    markButtonRows(html);
-    discloseHeader(html);
-    decorate(message, html);
-    for ( const summary of html.querySelectorAll(".card-summary[data-message-id]") ) {
-      const folded = game.messages.get(summary.dataset.messageId);
-      if ( folded ) decorate(folded, summary, summary);
-      leadDelete(summary);
-    }
-    showAmounts(message, html);
-    markAbilities(html);
-    restore(html);
-    glideTypes(message, html);
-  });
+  // dnd5e renders its cards after renderChatMessageHTML, so its own hook is used.
+  Hooks.on("dnd5e.renderChatMessage", renderCard);
   if ( game.modules.get("dice-so-nice")?.active ) {
     Hooks.on("preCreateChatMessage", markRolling);
     Hooks.on("diceSoNiceMessagePreProcess", onDiceSoNicePreProcess);
@@ -349,11 +360,8 @@ Hooks.once("init", () => {
   Hooks.on("preUpdateRegion", onPreUpdateRegion);
   Hooks.on("dnd5e.postCreateMeasuredTemplate", onPostCreateTemplate);
   Hooks.on("updateChatMessage", onTargetsChanged);
-  // The Save and Add buttons name whom they act for, so they follow the selection and targets.
-  const refreshButtons = foundry.utils.debounce(() => {
-    refreshSaveSubjects();
-    refreshNewcomers();
-  }, 50);
+  // Roll and Add name whom they act for, so they follow the selection and targets.
+  const refreshButtons = foundry.utils.debounce(refreshFeet, 50);
   Hooks.on("controlToken", refreshButtons);
   Hooks.on("targetToken", refreshButtons);
   // Only the cards showing what changed are redrawn (redraw.mjs).

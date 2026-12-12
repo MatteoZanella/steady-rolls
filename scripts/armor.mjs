@@ -23,7 +23,7 @@ export function changedAC(target) {
 
 /** Record a target's AC now on the attack that owns it, by its row's key. */
 export function updateAC(owner, key) {
-  // In turn with the other changes to its targets (list.mjs: added, removed), read when its turn comes: none lost.
+  // In turn with the other changes to its targets (picking.mjs: added, removed), read when its turn comes: none lost.
   return inTurn(owner.id, () => {
     const targets = owner.system.targets.map(t => {
       if ( targetKey(t) !== key ) return t;

@@ -249,7 +249,7 @@ function markRoll(button, roll) {
 
 /**
  * Show a roll's breakdown inline instead of dnd5e's popover, kept open across redraws.
- * Not for a save in a target's row: list.mjs puts that one in the row's drawer.
+ * Not for a save in a target's row: rows.mjs moveSave puts that one in the row's drawer.
  */
 function disclose(message, button, index) {
   const row = button.closest(".steady-rolls-roll");
@@ -416,9 +416,8 @@ export function titleFrom(kind, system, dc = null) {
 }
 
 /**
- * What a d20 test is of: its ability in full, with what it is for: "Strength", "Dexterity (Acrobatics)" (a caption
- * too long for its line shortens them: steady-rolls.mjs fitAbilities),
- * "Death", "Concentration".
+ * What a d20 test is of: its ability in full, with what it is for: "Strength", "Dexterity (Acrobatics)" (short when a
+ * caption names more than one: captions.mjs), "Death", "Concentration".
  * @returns {string|null}
  */
 export function typeFrom(kind, system) {
@@ -437,7 +436,7 @@ export function typeFrom(kind, system) {
 
 /**
  * The abilities a d20 test's caption names (typeFrom), as keys ("dex"), for a caption's data-steady-rolls-abilities:
- * only they shorten when it is too long (steady-rolls.mjs fitAbilities), never an item's name or a flavor.
+ * only they shorten (captions.mjs markAbilities), never an item's name or a flavor.
  * @returns {string|null}
  */
 export function abilitiesIn(kind, system) {

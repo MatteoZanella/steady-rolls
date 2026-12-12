@@ -32,9 +32,9 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - A damage roll's die sits at the end, where its total lands.
 - A rerolled die keeps its old values beside it, greyed out; pointing at one goes back to it.
 - Reroll cards: one line per die, its values left to right; rerolling the same roll again grows the newest card.
-- Captions read "Title · Type": "Check · Strength (Athletics)", "Save · Death", "Initiative · Dexterity", abilities shortened ("Dex") only when the line is too short; a card's DC sits at the start of its roll row (a save list keeps it in its caption); a reroll card takes its roll's caption, marked by its icon.
+- Captions read "Title · Type": "Check · Strength (Athletics)", "Save · Death", "Initiative · Dexterity", several abilities shortened ("Str / Dex"); a card's DC sits at the start of its roll row (a save list keeps it in its caption); a reroll card takes its roll's caption, marked by its icon.
 - Hovering Apply or Undo all highlights the targets it acts on, in the list and on the canvas.
-- A roll still to make keeps its size when rolled; its damage types glide to their place.
+- A roll still to make keeps its size when rolled.
 - Every roll number that changes pops in, whatever changed it: dice landing, a bonus, a switch, a reroll.
 - The "Rerolls" setting is now "Change rolls": it covers bonuses too.
 

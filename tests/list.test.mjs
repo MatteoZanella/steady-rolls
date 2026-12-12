@@ -616,7 +616,7 @@ describe("a card's targets", () => {
 
   it("are owned by the attack on attack and strike cards, else by the usage card; a damage card of its own by its attack's owner", async () => {
     game.settings.register("dnd5e", "chatCardSummary", { default: true });
-    const { targetsOwner } = await import("../scripts/list.mjs");
+    const { targetsOwner } = await import("../scripts/picking.mjs");
     const usage = game.messages.add(new Message({ activity: { type: "attack" }, system: { rendersSummaries: true } }));
     const attack = game.messages.add(new Message({ type: "attack", system: { origin: usage } }));
     const strike = game.messages.add(new Message({ type: "attack", flags: { [MODULE]: { strike: 2 } }, system: { origin: usage } }));

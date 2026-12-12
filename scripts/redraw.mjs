@@ -37,11 +37,6 @@ export async function holding(task) {
   }
 }
 
-/** Whether a card is queued to be drawn anew. */
-export function redrawing(message) {
-  return !!message?.id && queued.has(message.id);
-}
-
 /**
  * Draw a card again, once, after the change being handled.
  * @param {string} why  For the debug log.

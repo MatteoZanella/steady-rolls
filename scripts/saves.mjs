@@ -4,12 +4,13 @@
  */
 import { rollsSaveOf, saveSight, savesAreMine } from "./access.mjs";
 import { MULTIPLIERS } from "./amounts.mjs";
-import { pointsAt } from "./apply.mjs";
-import { attempt, dropGroup, fewNames, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
+import { attempt, dropGroup, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
-import { addTargets, pick, removedFrom, targetList } from "./list.mjs";
+import { showRoll } from "./foot.mjs";
+import { targetList } from "./list.mjs";
+import { addTargets, pick, removedFrom } from "./picking.mjs";
 
-/** Whom the Save button rolls for (list.mjs pick). */
+/** Whom the Save button rolls for (picking.mjs pick). */
 function candidates(card) {
   return pick(card).rolls;
 }
@@ -120,7 +121,7 @@ export function withSaveList(Base) {
         ...targetList(this.parent, saveRows(this.parent, context.summaries?.filter(isSave) ?? [])),
         caption: {
           icon: "fa-shield-heart",
-          // "Save · Constitution · DC 15", as every caption (modes.mjs titleFrom); too long, they shorten (fitAbilities).
+          // "Save · Constitution · DC 15", as every caption (modes.mjs titleFrom); several abilities are short (captions.mjs).
           label: game.i18n.localize("STEADY_ROLLS.Title.save"),
           tooltip: game.i18n.format("DND5E.SavePromptTitle", { ability: abilities.join(" / ") }),
           // Replaces the damage's "On Save" line, which CSS hides.
@@ -145,10 +146,7 @@ export function withSaveList(Base) {
       super._onRender(element, options);
       if ( !this.#listed ) return;
       const button = element.querySelector(".steady-rolls-save-roll button");
-      if ( !button ) return;
-      showSubjects(button, this.parent);
-      // Pointed at, it shows whom it rolls for, as Apply does: they follow the selection, so read when pointed at.
-      pointsAt(button, { host: this.parent, html: element }, () => candidates(this.parent).flatMap(t => [t.document.uuid, t.actor.uuid]));
+      if ( button ) showRoll(button, { host: this.parent, html: element });
     }
 
     /** @inheritDoc */
@@ -200,7 +198,6 @@ function rollingFrom(button, rolled) {
   });
 }
 
-/** What a success still takes, as dnd5e names it ("Half Damage"); null without damage. */
 /** What a success takes, as the multiplier group's icon for it, named on hover ("On Save: Half Damage"). */
 const ON_SAVE = { none: "0", half: "0.5", full: "1" };
 function onSaveOf(activity) {
@@ -216,23 +213,6 @@ function saveLabel(activity) {
   const abilities = activity?.save?.ability ?? new Set();
   const ability = (abilities.size === 1) ? CONFIG.DND5E.abilities[abilities.first()]?.label : null;
   return ability ? game.i18n.format("STEADY_ROLLS.Save.RollAbility", { ability }) : game.i18n.localize("STEADY_ROLLS.Save.Roll");
-}
-
-/** Show whom the Save button rolls for ("Roll for Krusk, Goblin"); hide it with no one. */
-function showSubjects(button, card) {
-  const names = candidates(card).map(subject => subject.name);
-  button.querySelector(".steady-rolls-for").textContent = names.length ? game.i18n.format("STEADY_ROLLS.Save.RollFor", { names: fewNames(names) }) : "";
-  button.dataset.steadyRollsLabel ??= button.ariaLabel ?? "";
-  button.ariaLabel = names.length ? `${button.dataset.steadyRollsLabel}: ${names.join(", ")}` : button.dataset.steadyRollsLabel;
-  button.closest(".steady-rolls-save-roll").hidden = !names.length;
-}
-
-/** controlToken: the Save buttons follow the selection. */
-export function refreshSaveSubjects() {
-  for ( const button of document.querySelectorAll(".steady-rolls-save-roll button") ) {
-    const card = game.messages.get(button.closest("[data-message-id]")?.dataset.messageId);
-    if ( card ) showSubjects(button, card);
-  }
 }
 
 /* -------------------------------------------- */
