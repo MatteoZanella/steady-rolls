@@ -47,17 +47,22 @@ export function applyButton(card, ready) {
 
 /**
  * While a button that acts on targets is pointed at or focused, the targets it acts on show hovered: their rows
- * take the hover state layer, their tokens dnd5e's hover (as a row pointed at does).
+ * take the hover state layer, their tokens dnd5e's hover (as a row pointed at does). `keys`: the rows' keys (a token's
+ * or an actor's UUID), or a function giving them when pointed at, for a button whose targets follow the selection.
+ * @param {HTMLButtonElement} button
+ * @param {{ host: ChatMessage5e, html: HTMLElement }} card
+ * @param {string[]|(() => string[])} keys
  */
-function pointsAt(button, card, keys) {
+export function pointsAt(button, card, keys) {
   let tokens = [];
   const show = event => {
     pointing?.hide();
     pointing = { host: card.host, hide };
+    const now = (typeof keys === "function") ? keys() : keys;
     for ( const row of card.html.querySelectorAll(".steady-rolls-targets [data-key]") ) {
-      if ( keys.includes(row.dataset.key) ) row.dataset.steadyRollsLinked = "";
+      if ( now.includes(row.dataset.key) ) row.dataset.steadyRollsLinked = "";
     }
-    tokens = keys.map(tokenOf).filter(t => t?.isVisible && !t.controlled);
+    tokens = [...new Set(now.map(tokenOf))].filter(t => t?.isVisible && !t.controlled);
     for ( const token of tokens ) token._onHoverIn?.(event, { hoverOutOthers: false });
   };
   const hide = event => {

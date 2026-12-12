@@ -139,7 +139,7 @@ describe("a card's target list", () => {
     expect(cell(missed).querySelector(".steady-rolls-amount[data-steady-rolls-state=nothing]:not(button)")).not.toBeNull(); // Auto's 0: a value, not a choice.
     expect(row(missed, "").closest("[data-key]").dataset.steadyRollsState).toBe("nothing"); // A no-op: never gold.
     expect(row(hit, "").closest("[data-key]").dataset.steadyRollsState).toBe("apply");
-    expect(cell(tough).querySelector("button").dataset.tooltip).toContain("STEADY_ROLLS.Amount.LeaveOut");
+    expect(cell(tough).querySelector("button").dataset.tooltip).toContain("STEADY_ROLLS.Amount.Apply"); // Its amount is its Apply.
     expect(apply().textContent).toContain("STEADY_ROLLS.Apply.To"); // Whom, not what.
     expect(apply().textContent).not.toContain("STEADY_ROLLS.Apply.Damage");
     expect(apply().ariaLabel).toContain("STEADY_ROLLS.Apply.Damage");
@@ -230,23 +230,28 @@ describe("a card's target list", () => {
     expect(cell(tough).textContent).toBe("28");
   });
 
-  it("leaves an amount out with a click on it, as ×0 set by hand (0, nothing to apply), and puts it back to Auto", async () => {
+  it("applies everything a row gives with a click on its amount", async () => {
+    game.user.isGM = true;
+    const [hit, other] = [token("hit"), token("other")];
+    const { html, cell } = await card({ tokens: [hit, other] });
+    const amount = cell(hit).querySelector(".steady-rolls-amount");
+    expect(amount.matches("button")).toBe(true);
+    amount.click();
+    await vi.waitFor(() => expect(hit.actor.applyDamage).toHaveBeenCalledTimes(1));
+    expect(other.actor.applyDamage).not.toHaveBeenCalled();
+    expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true); // Not the drawer.
+  });
+
+  it("takes back everything a row was given with a click on its amount, its effects included", async () => {
     game.user.isGM = true;
     const hit = token("hit");
-    const { cell, html, apply } = await card({ tokens: [hit] });
-    const amount = () => cell(hit).querySelector(".steady-rolls-amount");
-    const pressed = () => [...html.querySelectorAll(".steady-rolls-drawer .multiplier-button")].filter(b => b.ariaPressed === "true").map(b => b.value);
-    expect(pressed()).toEqual([""]); // Auto.
-    amount().click();
-    expect([cell(hit).textContent, (amount().dataset.steadyRollsState === "nothing")]).toEqual(["0", true]);
-    expect("steadyRollsSet" in amount().dataset).toBe(true); // Marked as set by hand: why 0, in its tooltip.
-    expect(pressed()).toEqual(["0"]);
-    expect(html.querySelector(".steady-rolls-drawer").hasAttribute("data-steady-rolls-closed")).toBe(true); // Not the drawer.
-    expect(apply()?.querySelector("button")?.disabled ?? true).toBe(true); // Nothing to give.
-    expect(amount().dataset.tooltip).toContain("STEADY_ROLLS.Amount.Auto");
-    amount().click();
-    expect([cell(hit).textContent, (amount().dataset.steadyRollsState === "nothing")]).toEqual(["28", false]);
-    expect(pressed()).toEqual([""]);
+    hit.actor.effects.push({ ...appliedSlowed(), id: "slowed", name: "Slowed" });
+    hit.actor.deleteEmbeddedDocuments = vi.fn(async () => {});
+    const { cell } = await card({ tokens: [hit], effects: [SLOWED] });
+    const amount = cell(hit).querySelector(".steady-rolls-amount");
+    expect(amount.dataset.steadyRollsAct).toBe("undo");
+    amount.click();
+    await vi.waitFor(() => expect(hit.actor.deleteEmbeddedDocuments).toHaveBeenCalledWith("ActiveEffect", ["slowed"]));
   });
 
   it("shows an amount applied as applied, with its undo, and no longer applies it", async () => {
@@ -264,22 +269,18 @@ describe("a card's target list", () => {
     expect(html.querySelector(".steady-rolls-applied").textContent).toContain("STEADY_ROLLS.Apply.Done");
   });
 
-  it("applies to one target from its drawer; then its Undo, its choices still shown but disabled, its defences still by its name", async () => {
+  it("applies to one target with its drawer open; the drawer stays open, its choices still shown but disabled, its defences still by its name", async () => {
     game.user.isGM = true;
     const [tough, other] = [token("tough", { resistant: true }), token("other")];
-    const { damage, host, html, row } = await card({ tokens: [tough, other] });
+    const { damage, host, html, row, cell } = await card({ tokens: [tough, other] });
     row(tough, "").closest("[data-key]").click(); // Its drawer.
-    const one = () => row(tough, ".steady-rolls-drawer > .steady-rolls-one-bar > .steady-rolls-one");
-    expect(one().matches(".steady-rolls-one-apply:not(:disabled)")).toBe(true);
-    expect(row(tough, ".steady-rolls-one-what").textContent).toContain("STEADY_ROLLS.Amount.damage"); // What it gives.
-    one().click();
+    cell(tough).querySelector(".steady-rolls-amount").click();
     await new Promise(resolve => setTimeout(resolve));
     expect(tough.actor.applyDamage).toHaveBeenCalledTimes(1);
     expect(other.actor.applyDamage).not.toHaveBeenCalled();
     record(damage, tough, [{ amount: 14, hp: { value: -14 } }]);
     (await import("../scripts/list.mjs")).showAmounts(host, html);
-    expect(one().matches(".steady-rolls-one-undo")).toBe(true);
-    expect(row(tough, ".steady-rolls-one-what").textContent).toContain("STEADY_ROLLS.Target.Given");
+    expect(cell(tough).querySelector(".steady-rolls-amount").dataset.steadyRollsAct).toBe("undo");
     expect(html.querySelector(".steady-rolls-targets").hasAttribute("data-steady-rolls-folded")).toBe(false); // Stays open.
     const multipliers = [...row(tough, ".damage-multipliers").children];
     expect(multipliers.every(b => b.disabled)).toBe(true);
@@ -287,7 +288,6 @@ describe("a card's target list", () => {
     expect(row(tough, ".steady-rolls-drawer .steady-rolls-source").disabled).toBe(true);
     expect(row(tough, ".steady-rolls-defences .steady-rolls-defence")).not.toBeNull();
   });
-
   it("with some given and some still to give, puts Undo all beside Apply, as its icon", async () => {
     game.user.isGM = true;
     const [given, rest] = [token("given"), token("rest")];
@@ -545,23 +545,22 @@ describe("a card's targets", () => {
     return { goblin, orc, host, attack, html, click, add };
   }
 
-  it("are added from the Add button, which names them: the targeted tokens not listed yet, to the attack", async () => {
+  it("are added from the Add icon, which names them: the targeted tokens not listed yet, to the attack", async () => {
     const { goblin, orc, host, attack, add, click } = await attackCard("player", { targeted: t => [t.goblin, t.orc] });
-    expect([add().hidden, add().textContent.trim()]).toEqual([false, "orc"]); // The goblin is listed already.
+    const label = () => add().querySelector("button").ariaLabel;
+    expect(add().hidden).toBe(false);
+    expect(label()).toContain("orc");
+    expect(label()).not.toContain("goblin"); // Listed already.
     click(".steady-rolls-adds button");
     await vi.waitFor(() => expect(attack.system.targets.map(t => t.token)).toEqual([goblin.uuid, orc.uuid]));
     expect(host.system.targets).toEqual([]);
   });
 
-  it("are added from the selection when nothing new is targeted; with nothing new, Add says why, disabled", async () => {
-    expect((await attackCard("player", { targeted: t => [t.goblin], selected: t => [t.orc] })).add().textContent.trim()).toBe("orc");
-    const why = async options => {
-      const button = (await attackCard("player", options)).add().querySelector("button");
-      return [button.disabled, button.closest("[hidden]") === null, button.textContent.trim().split(" ")[0]];
-    };
-    expect(await why({ targeted: t => [t.goblin] })).toEqual([true, true, "STEADY_ROLLS.Targets.AddListed"]);
-    expect(await why({})).toEqual([true, true, "STEADY_ROLLS.Targets.AddNone"]);
-    expect((await attackCard("player", { targeted: t => [t.goblin] })).add().textContent).toContain("goblin");
+  it("are added from the selection when nothing new is targeted; with no one new, there is no Add", async () => {
+    const { add } = await attackCard("player", { targeted: t => [t.goblin], selected: t => [t.orc] });
+    expect(add().querySelector("button").ariaLabel).toContain("orc");
+    expect((await attackCard("player", { targeted: t => [t.goblin] })).add().hidden).toBe(true);
+    expect((await attackCard("player", {})).add().hidden).toBe(true);
   });
 
   it("are added only by who may change the card: another player has no Add, even for their own token", async () => {

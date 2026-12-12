@@ -4,6 +4,7 @@
  */
 import { rollsSaveOf, saveSight, savesAreMine } from "./access.mjs";
 import { MULTIPLIERS } from "./amounts.mjs";
+import { pointsAt } from "./apply.mjs";
 import { attempt, dropGroup, fewNames, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
 import { addTargets, pick, removedFrom, targetList } from "./list.mjs";
@@ -144,7 +145,10 @@ export function withSaveList(Base) {
       super._onRender(element, options);
       if ( !this.#listed ) return;
       const button = element.querySelector(".steady-rolls-save-roll button");
-      if ( button ) showSubjects(button, this.parent);
+      if ( !button ) return;
+      showSubjects(button, this.parent);
+      // Pointed at, it shows whom it rolls for, as Apply does: they follow the selection, so read when pointed at.
+      pointsAt(button, { host: this.parent, html: element }, () => candidates(this.parent).flatMap(t => [t.document.uuid, t.actor.uuid]));
     }
 
     /** @inheritDoc */

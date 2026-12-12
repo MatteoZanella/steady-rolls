@@ -3,8 +3,8 @@
  * element, and the amount cell, defence chips and drawer Damage section that show it.
  */
 import { observes, seesHitPoints } from "./access.mjs";
-import { appliedTo, undoDamage } from "./applied.mjs";
-import { MODULE_ID, actorOf, attempt, badge, element, format, glyph, icon, labelled, localize, memoOf, setState, tagIcon } from "./common.mjs";
+import { appliedTo } from "./applied.mjs";
+import { MODULE_ID, actorOf, badge, element, format, glyph, icon, labelled, localize, memoOf, setState, tagIcon } from "./common.mjs";
 
 /** Defence chips and effect toggles inline in a row; past that, a count (defences) or a stack (effects). */
 export const INLINE = 2;
@@ -192,21 +192,17 @@ function amountNodes(calc) {
   return nodes;
 }
 
-/**
- * An amount's cell. For who may apply, a click toggles ×0 and Auto, or undoes it once applied;
- * a 0 that Auto came to is not a button (other multipliers are in the drawer).
- */
-export function amountCell(engine, taken, { canApply }) {
+/** An amount's cell: a value. For who may apply, list.mjs makes it the row's Apply, or its Undo once given. */
+export function amountCell(engine, taken) {
   const { calc, applied, set } = taken;
   const nodes = [];
   let amount;
   if ( applied ) {
     const given = { total: applied.amount, temp: applied.temp };
-    amount = element(canApply ? "button" : "span", "steady-rolls-amount", {
+    amount = element("span", "steady-rolls-amount", {
       ariaLabel: format("STEADY_ROLLS.Amount.Given", { amount: amountLabel(given) })
     });
     amount.append(...amountNodes(given));
-    if ( canApply ) amount.dataset.tooltip = localize("STEADY_ROLLS.Amount.TakeBack");
     setState(amount, "applied");
     if ( applied.amount !== calc.total ) {
       const changed = format("STEADY_ROLLS.Apply.Changed", { given: amountText(given), amount: amountText(calc) });
@@ -215,22 +211,19 @@ export function amountCell(engine, taken, { canApply }) {
   }
   else {
     const nothing = !matters(calc);
-    const zeroed = set && (taken.options.multiplier === 0);
-    const clickable = canApply && (!nothing || zeroed);
     const label = amountLabel(calc);
-    amount = element(clickable ? "button" : "span", "steady-rolls-amount", {
+    amount = element("span", "steady-rolls-amount", {
       ariaLabel: nothing ? format("STEADY_ROLLS.Amount.Nothing", { amount: label }) : label
     });
     amount.append(...amountNodes(calc));
-    const what = clickable ? (zeroed ? format("STEADY_ROLLS.Amount.Auto", { multiplier: `×${multiplierText(engine, taken.auto.multiplier)}` })
-      : localize("STEADY_ROLLS.Amount.LeaveOut")) : null;
     const byHand = set ? format("STEADY_ROLLS.Amount.Set", { multiplier: multiplierName(engine, taken.options.multiplier) }) : null;
     if ( set ) amount.dataset.steadyRollsSet = "";
-    if ( byHand || what ) amount.dataset.tooltip = [byHand, what].filter(Boolean).join("<br>");
-    if ( byHand ) amount.ariaDescription = byHand;
+    if ( byHand ) {
+      amount.dataset.tooltip = byHand;
+      amount.ariaDescription = byHand;
+    }
     setState(amount, nothing ? "nothing" : "apply");
   }
-  if ( amount.matches("button") ) amount.type = "button";
   const kind = kindOf(engine);
   if ( kind ) amount.prepend(kind);
   return [...nodes, amount];
@@ -330,18 +323,6 @@ export function damageSection(engine, key, taken) {
     part.firstElementChild.append(element("span", "steady-rolls-hp", { textContent: `${localize("DND5E.HP")} ${hp.from.value} → ${hp.to.value}${temp}` }));
   }
   return part;
-}
-
-/** Applied: undo the damage only (effects stay). Otherwise toggle between ×0 and Auto. */
-export async function onAmount(card, key, button) {
-  if ( button.dataset.steadyRollsState === "applied" ) {
-    button.disabled = true;
-    return attempt("undo the damage", () => undoDamage(card.record, actorOf(key)));
-  }
-  const own = engineFor(card.damage).getTargetOptions(key);
-  if ( own.multiplier === 0 ) delete own.multiplier;
-  else own.multiplier = 0;
-  card.fill();
 }
 
 /** Toggle a defence's bypass; a bypassed immunity is not also downgraded. */

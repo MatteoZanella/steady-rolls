@@ -166,7 +166,7 @@
   /* Text that may run long: one line, cut with "…", giving way first. */
   :is(.steady-rolls-caption > span, .constant-term .dice > .flavor, .steady-rolls-bar > .steady-rolls-context, .steady-rolls-badge,
     .steady-rolls-name > :first-child, :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-apply) > button > .steady-rolls-for,
-    .steady-rolls-source-name, .steady-rolls-one-what) {
+    .steady-rolls-source-name) {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1154,7 +1154,7 @@
     &:is(:hover, :focus-visible) { color: var(--color-text-primary); }
   }
   /* State layers as a background image, so the control's surface, line and shadow stay; Foundry's hover fill and line cancelled. */
-  :where(.steady-rolls-quiet, .steady-rolls-tool, .steady-rolls-amount, .steady-rolls-effect, .steady-rolls-effect-stack, .steady-rolls-source, .steady-rolls-one,
+  :where(.steady-rolls-quiet, .steady-rolls-tool, .steady-rolls-amount, .steady-rolls-effect, .steady-rolls-effect-stack, .steady-rolls-source,
     .steady-rolls-drawer .multiplier-button, button[data-steady-rolls-again], .steady-rolls-apply > button, .steady-rolls-mode, .steady-rolls-save,
     :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button, [data-steady-rolls-row] button):is(button) {
     transition: background-color var(--sr-fast), border-color var(--sr-fast), box-shadow var(--sr-fast), color var(--sr-fast);
@@ -1278,13 +1278,8 @@
     font-variant-numeric: tabular-nums;
     padding: 0.0625rem 0.3125rem;
   }
-  .steady-rolls-caption > .steady-rolls-badge {
-    flex: none;
-    font-weight: normal;
-    margin-inline-start: 0.375rem;
-  }
   /* A save card's list caption says what a success takes: the damage's own "On Save" line goes. */
-  .message-content:has(> .steady-rolls-save-roll, > .steady-rolls-targets[data-steady-rolls-saves]) .steady-rolls-on-save { display: none; }
+  .message-content:has(> .steady-rolls-foot > .steady-rolls-save-roll, > .steady-rolls-targets[data-steady-rolls-saves]) .steady-rolls-on-save { display: none; }
   .steady-rolls-types {
     align-items: center;
     display: flex;
@@ -1326,7 +1321,7 @@
     padding: 0;
   }
   /* Card buttons below the sections: dnd5e's separator. */
-  .message-content > :is(.card-summary, .steady-rolls-targets, .steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-apply)
+  .message-content > :is(.card-summary, .steady-rolls-targets, .steady-rolls-foot)
     + :is(section.icon-row:not(.steady-rolls-roll), [data-steady-rolls-host]:not(.steady-rolls-pending)) {
     border-block-start: 1px dashed var(--dnd5e-color-blue-gray-3);
     margin: 0.5em -8px 0; /* The message's padding, in px as dnd5e's own separators. */
@@ -1415,6 +1410,8 @@
       grid-area: 1 / 3;
       justify-content: flex-end;
       min-inline-size: 0;
+      /* An amount's digits stand off its padding and their column's width; the icon, centred, needs the gap. */
+      &:has(> .steady-rolls-takes > .steady-rolls-amount-icon) { gap: 0.5rem; }
     }
     > .steady-rolls-drawer { grid-row: 2; }
     /* A save still to roll: the whole row is its Roll button. */
@@ -1620,6 +1617,21 @@
     .steady-rolls-takes > &:last-child { margin-inline-end: calc(var(--sr-die-inset) - 0.25rem); }
     &[data-steady-rolls-state=nothing] { color: var(--sr-off); }
     &[data-steady-rolls-state=applied] { color: var(--sr-toggle-tone); }
+    /* A row with effects but no damage: its Apply or Undo as a square icon where an amount would be, set off from the
+       effects as an amount's digits are. */
+    &.steady-rolls-amount-icon {
+      font-size: var(--font-size-14);
+      inline-size: var(--sr-chip);
+      justify-content: center;
+      min-inline-size: var(--sr-chip);
+      /* Still to give: a tonal icon button, as the caption's tools (the ruler); given, the toggle's container. */
+      &:not([data-steady-rolls-state=applied]) {
+        --button-background-color: var(--sr-tint);
+        --button-hover-background-color: var(--sr-tint);
+        background-color: var(--sr-tint);
+        box-shadow: none;
+      }
+    }
   }
   .steady-rolls-targets:not([data-steady-rolls-folded]) > .steady-rolls-target {
     .steady-rolls-amount[data-steady-rolls-state=applied] {
@@ -1831,7 +1843,7 @@
     > .steady-rolls-target {
       > :is(.steady-rolls-outcome, .steady-rolls-drawer) { display: none; }
       > .steady-rolls-glance { display: inline-flex; }
-      &:has(.steady-rolls-amount) > .steady-rolls-glance { display: none; }
+      &:has(.steady-rolls-amount:not(.steady-rolls-amount-icon)) > .steady-rolls-glance { display: none; }
       .steady-rolls-defences { display: none; }
       .steady-rolls-marks > :not(.steady-rolls-fold-fx) { display: none; }
       .steady-rolls-fold-fx { display: flex; }
@@ -1839,10 +1851,11 @@
         --sr-fx: 1rem;
         --sr-fx-ring: 1.5px;
       }
-      .steady-rolls-takes:empty, .steady-rolls-marks:not(:has([data-steady-rolls-state=applied])) { display: none; }
+      /* A pill's effects say given or not: an effects-only row's Apply or Undo icon has no place in it. */
+      .steady-rolls-takes:is(:empty, :has(> .steady-rolls-amount-icon)), .steady-rolls-marks:not(:has([data-steady-rolls-state=applied])) { display: none; }
       > .steady-rolls-end {
         gap: 0.1875rem;
-        &:not(:has(> .steady-rolls-takes:not(:empty), [data-steady-rolls-state=applied])) { display: none; }
+        &:not(:has(> .steady-rolls-takes:not(:empty, :has(> .steady-rolls-amount-icon)), [data-steady-rolls-state=applied])) { display: none; }
       }
       .steady-rolls-amount {
         block-size: auto;
@@ -2080,51 +2093,6 @@
     font-weight: normal;
     margin-inline-start: auto;
   }
-  /* Small, not primary: the card's next step stays its Apply. */
-  .steady-rolls-one-bar {
-    align-items: center;
-    border-block-start: 1px solid var(--sr-line);
-    display: flex;
-    gap: 0.5rem;
-    margin-block-start: 0.375em;
-    padding-block-start: 0.375em;
-  }
-  .steady-rolls-one-what {
-    color: var(--sr-muted);
-    flex: 1;
-    font-family: var(--dnd5e-font-roboto-condensed);
-    font-size: var(--font-size-12);
-    .steady-rolls-one-given > & { color: var(--sr-on); }
-  }
-  .steady-rolls-one-bar > .steady-rolls-one {
-    --button-background-color: transparent;
-    --button-hover-background-color: transparent;
-    --button-border-color: var(--sr-border-interactive);
-    --button-hover-border-color: var(--sr-border-interactive);
-    --button-text-color: var(--color-text-primary);
-    --button-hover-text-color: var(--color-text-primary);
-    align-items: center;
-    block-size: var(--sr-control);
-    border: 1px solid var(--sr-border-interactive);
-    border-radius: var(--sr-radius);
-    box-shadow: none;
-    color: var(--color-text-primary);
-    display: inline-flex;
-    flex: none;
-    font-family: var(--dnd5e-font-roboto-condensed);
-    font-size: var(--font-size-12);
-    font-weight: bold;
-    gap: 0.25rem;
-    inline-size: auto;
-    margin-inline-start: auto;
-    padding: 0 0.5rem;
-    text-transform: none;
-    &:disabled {
-      border-color: var(--sr-line);
-      color: var(--sr-disabled-content);
-    }
-  }
-
   /* A card's buttons in words: raised, the interactive line; its next step (data-steady-rolls-primary) bold, the strong line, a deeper shadow. */
   :is(.steady-rolls-apply, .steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button,
   section.icon-row[data-steady-rolls-row] button:not([data-steady-rolls-again]) {
@@ -2184,9 +2152,25 @@
   }
   .steady-rolls-break { margin-block-start: 0.5rem; }
   .request-card > .card-buttons:not(:has(> button:not([hidden]))) { display: none; }
-  .steady-rolls-apply {
+  /* A target list's buttons, one row: Roll and Apply share it, Add (an icon) at its end; each only with someone to act on. */
+  .steady-rolls-foot {
+    align-items: start;
+    display: flex;
+    gap: 0.375em;
     margin-block-start: 0.375em;
-    &[hidden] { display: none; }
+    &:not(:has(> :not([hidden]))) { display: none; }
+    > [hidden] { display: none; }
+    > :is(.steady-rolls-save-roll, .steady-rolls-apply) { flex: 1 1 0; min-inline-size: 0; }
+    > .steady-rolls-adds { flex: none; }
+    /* Side by side, one height: the primary's. */
+    > * > button { --input-height: 2.25em; block-size: 2.25em; }
+  }
+  .steady-rolls-adds > button {
+    --input-height: 2.25em;
+    block-size: 2.25em;
+    inline-size: 2.25em;
+    justify-content: center;
+    padding: 0;
   }
   .steady-rolls-apply:has(> .steady-rolls-undo-all) {
     column-gap: 0.375em;
@@ -2215,7 +2199,6 @@
     text-align: center;
   }
   .steady-rolls-failed { color: var(--sr-error); }
-  :is(.steady-rolls-adds, .steady-rolls-save-roll) { margin-block-start: 0.375em; }
   /* dnd5e's card buttons */
   section.icon-row[data-steady-rolls-row] {
     > ul.unlist {

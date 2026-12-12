@@ -250,9 +250,7 @@ function takePendingAttack(context, host) {
   context.pendingAttack = {
     ...button, kind: "attack", host: host.id, usage: usage.id, die: "die",
     caption: {
-      icon: ATTACK_ICONS[attackKind(activity)], text: name, label,
-      // Only for who observes the attacker: the sheet (a monster's stat block) shows it anyway.
-      badge: usage.getAssociatedActor?.()?.testUserPermission(game.user, "OBSERVER") ? (activity.labels?.toHit || null) : null
+      icon: ATTACK_ICONS[attackKind(activity)], text: name, label
     },
     label: format("STEADY_ROLLS.Roll.Call", { roll: name }),
     waiting: (!button || button.hidden) ? game.i18n.localize("STEADY_ROLLS.Roll.Pending") : null

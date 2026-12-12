@@ -25,6 +25,10 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Damage given is recorded on the target: players apply and undo without a GM.
 - Fewer redraws: less stutter.
 - Apply names whom it applies to; what it applies is in its tooltip.
+- Clicking a target's amount applies everything the row gives, or takes it all back; leaving damage out is ×0 in its drawer. A target given only effects has an Apply icon in its place; the drawer's Apply bar is gone.
+- A target list's buttons share one row: Roll and Apply, each only with someone to act on, then Add as an icon.
+- With nothing targeted or selected (as after a reload), a save card's Roll rolls for your targets still waiting.
+- Hovering Roll or Add highlights whom they act on, as Apply does.
 - A damage roll's die sits at the end, where its total lands.
 - A rerolled die keeps its old values beside it, greyed out; pointing at one goes back to it.
 - Reroll cards: one line per die, its values left to right; rerolling the same roll again grows the newest card.
@@ -38,6 +42,7 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 
 - "Cards follow targets": edit targets from the list.
 - dnd5e's Apply tray marks.
+- The modifier beside a roll still to make (an attack's to-hit, a concentration bonus): the roll's breakdown tells it.
 
 ### Fixed
 
@@ -49,6 +54,7 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Dice So Nice: stuck hidden rolls, double throws; reloading while the dice roll no longer leaves them rolling.
 - Double-clicked attacks numbered apart.
 - Buttons other modules add to usage cards stay on attack and damage cards.
+- A save list's caption shortens its abilities when too long while the list is open, not only folded.
 - Macros skipping the dialog keep skipping it.
 - Card summaries off: dnd5e's trays kept.
 

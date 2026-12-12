@@ -74,6 +74,15 @@ describe("the Save button", () => {
     expect(model.rolled).toEqual([pc]);
   });
 
+  it("with nothing targeted or selected (as after a reload), rolls for the user's own targets still waiting", async () => {
+    const [mine, theirs, done] = [token("mine"), token("theirs", false), token("done")];
+    const byUuid = new Map([mine, theirs, done].map(t => [t.document.uuid, { object: t }]));
+    globalThis.fromUuidSync = uuid => byUuid.get(uuid) ?? null;
+    await load(saveCard([done.document.uuid], [mine.document.uuid, theirs.document.uuid, done.document.uuid]));
+    click();
+    expect(model.rolled).toEqual([mine]);
+  });
+
   it("skips tokens that already rolled, and rolls nothing if all did", async () => {
     const [done, fresh] = [token("done"), token("fresh")];
     await load(saveCard([done.document.uuid], [done.document.uuid, fresh.document.uuid]));

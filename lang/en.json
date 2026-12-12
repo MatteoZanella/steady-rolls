@@ -167,11 +167,10 @@
       "damage": "{amount} damage",
       "healing": "{amount} healing",
       "temp": "{amount} temporary hit points",
-      "LeaveOut": "Leave out (×0)",
-      "TakeBack": "Take back",
+      "Apply": "Apply {what}",
+      "Undo": "Undo {what}",
       "Given": "{amount}, given",
       "Nothing": "Nothing to apply: {amount}",
-      "Auto": "Back to Auto ({multiplier})",
       "Set": "{multiplier}"
     },
     "Targets": {

@@ -26,6 +26,7 @@ import { onDeleteCombat, onDeleteCombatant, onInitiativeRoll, onUpdateCombatant 
 import { SAVE_ROLLS_QUERY, onPostBuildRoll, onPostDamageRollConfiguration, onSaveRollsQuery } from "./rebuild.mjs";
 import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } from "./rerolls.mjs";
 import { decorateBonuses } from "./bonuses.mjs";
+import { markAbilities } from "./captions.mjs";
 import { onPreApplyDamage } from "./applied.mjs";
 import { onPreCreateSelfTarget, onTargetsChanged, refreshNewcomers, showAmounts, withTargetList } from "./list.mjs";
 import { onActorChange, onEffectChange, onItemChange } from "./redraw.mjs";
@@ -159,74 +160,6 @@ function carryOver(message) {
 function glideTypes(message, html) {
   const memo = memoOf(message);
   whenShown(html, () => (memo.typeEnds = glideFrom([...html.querySelectorAll(GLIDES)], boxOfType, memo.typeEnds)));
-}
-
-/**
- * Captions name abilities in full ("Dexterity"); the ones a caption made itself (its data-steady-rolls-abilities, never
- * an item's name or a flavor) become spans that know their short form ("Dex"), and a caption too long for its line
- * shows the short forms instead of cutting itself with "…" (fitAbilities).
- */
-function markAbilities(html) {
-  const captions = [...html.querySelectorAll("[data-steady-rolls-abilities]")];
-  for ( const caption of captions ) {
-    for ( const key of caption.dataset.steadyRollsAbilities.split(",") ) {
-      const ability = CONFIG.DND5E.abilities[key];
-      const full = game.i18n.localize(ability?.label ?? "");
-      const short = game.i18n.localize(ability?.abbreviation ?? "").capitalize();
-      if ( !full || !short ) continue;
-      // Its first mention in the caption's context, as plain text: no pattern, so any language's names match.
-      const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT);
-      while ( walker.nextNode() ) {
-        const text = walker.currentNode;
-        const at = text.data.indexOf(full);
-        if ( (at < 0) || !text.parentElement.closest(".steady-rolls-context") || text.parentElement.closest(".steady-rolls-ability") ) continue;
-        const span = element("span", "steady-rolls-ability", { textContent: full });
-        Object.assign(span.dataset, { full, short });
-        text.splitText(at + full.length);
-        text.splitText(at).replaceWith(span);
-        break;
-      }
-    }
-  }
-  const fitted = captions.filter(c => c.querySelector(".steady-rolls-ability"));
-  if ( fitted.length ) whenShown(html, () => {
-    fitted.forEach(fitAbilities);
-    watchWidth(html.parentElement);
-  });
-}
-
-/** Whether a caption needs more than its line: its width on one line, uncut, against the width it has. */
-function overflows(caption) {
-  const available = caption.clientWidth;
-  const { flex, width } = caption.style;
-  Object.assign(caption.style, { flex: "none", width: "max-content" });
-  const needed = caption.getBoundingClientRect().width;
-  Object.assign(caption.style, { flex, width });
-  return needed > (available + 0.5);
-}
-
-/** Abilities in full if the caption fits its line, else all short, their full names in tooltips. */
-function fitAbilities(caption) {
-  const abilities = [...caption.querySelectorAll(".steady-rolls-ability")];
-  const show = short => abilities.forEach(a => {
-    a.textContent = short ? a.dataset.short : a.dataset.full;
-    if ( short ) a.dataset.tooltip = a.dataset.full;
-    else delete a.dataset.tooltip;
-  });
-  show(false);
-  if ( caption.getClientRects().length && overflows(caption) ) show(true);
-}
-
-/** Refit the captions in a chat log (or popout) when its width changes; one observer for all, each log once. */
-let widths = null;
-const watched = new WeakSet();
-function watchWidth(log) {
-  if ( !log || watched.has(log) || !globalThis.ResizeObserver ) return;
-  watched.add(log);
-  widths ??= new ResizeObserver(entries => {
-    for ( const { target } of entries ) target.querySelectorAll(".steady-rolls-caption:has(.steady-rolls-ability)").forEach(fitAbilities);
-  });
-  widths.observe(log);
 }
 
 /** Whether dnd5e shows this message inside its usage card (as ChatMessage5e#renderHTML). */
