@@ -125,6 +125,17 @@ export function onActorChange(actor, diff) {
 }
 
 /**
+ * A token hidden or revealed: players' lists leave hidden targets out (access.mjs seesTarget), so the cards with a
+ * list are drawn again. Rare (a GM's toggle), so all of them rather than finding those that target it.
+ */
+export function onTokenChange(token, diff) {
+  if ( game.user.isGM || !("hidden" in (diff ?? {})) ) return;
+  for ( const element of document.querySelectorAll(".chat-log .message[data-message-id]:has(.steady-rolls-targets)") ) {
+    redraw(game.messages.get(element.dataset.messageId), `${token.name} ${diff.hidden ? "hidden" : "revealed"}`);
+  }
+}
+
+/**
  * Effect changes. Cover is read from statuses, not changes (Actor5e#coverBonus); updates
  * only count when what the effect does changed, not its duration.
  */

@@ -131,9 +131,32 @@ describe("damage and effects", () => {
     }
   });
 
-  it("show the hit points left to the GM only", async () => {
-    expect((await load({ gm: true })).seesHitPoints()).toBe(true);
-    expect((await load()).seesHitPoints()).toBe(false);
+  it("show all of them, given or still to come, to who may read the card's item (its owner, an observer), on any target", async () => {
+    const table = [
+      // [user, target, item, expected]: the item as the user has it.
+      [{}, "owner", "observer", "known"], [{}, "observer", "owner", "known"], [{}, "none", "observer", "known"],
+      [{}, "none", "limited", null], [{}, "observer", "limited", "given"], [{}, "none", null, null],
+      // Who may give them still chooses them.
+      [{ effectsTray: true }, "owner", "observer", "choose"]
+    ];
+    for ( const [user, tier, item, expected] of table ) {
+      const { seesEffects } = await load(user);
+      const source = item && { testUserPermission: (u, level) => (level === "OBSERVER") && (item !== "limited") };
+      expect(seesEffects(actor(tier), source), `${JSON.stringify(user)} ${tier} ${item}`).toBe(expected);
+    }
+  });
+
+  it("show the hit points left to who observes the target: the GM, its owner, an observer", async () => {
+    expect((await load({ gm: true })).seesHitPoints(actor("none"))).toBe(true);
+    expect((await load()).seesHitPoints(actor("owner"))).toBe(true); // Its sheet shows them.
+    expect((await load()).seesHitPoints(actor("observer"))).toBe(true);
+    expect((await load()).seesHitPoints(actor("none"))).toBe(false);
+  });
+
+  it("leave a hidden token's target out for players, as Foundry draws it; the GM sees it", async () => {
+    expect((await load({ gm: true })).seesTarget({ hidden: true })).toBe(true);
+    const { seesTarget } = await load();
+    expect([{ hidden: true }, { hidden: false }, null].map(seesTarget)).toEqual([false, true, true]);
   });
 });
 

@@ -25,10 +25,14 @@ Notable changes, newest first ([Keep a Changelog](https://keepachangelog.com), v
 - Damage given is recorded on the target: players apply and undo without a GM.
 - Fewer redraws: less stutter.
 - Apply names whom it applies to; what it applies is in its tooltip.
-- Clicking a target's amount applies everything the row gives, or takes it all back; leaving damage out is ×0 in its drawer. A target given only effects has an Apply icon in its place; the drawer's Apply bar is gone.
-- A target list's buttons share one row: Roll and Apply, each only with someone to act on, then Add as an icon.
-- With nothing targeted or selected (as after a reload), a save card's Roll rolls for your targets still waiting.
+- Clicking a target's amount applies everything the row gives, or takes it all back; leaving damage out is ×0 in its drawer. Ready and given amounts look apart, and show the Apply or Undo icon on hover. A target given only effects has an Apply icon in its place; the drawer's Apply bar is gone.
+- A target list's buttons share one row: Add first, always there (disabled with no one to add, a dot on its icon counting whom it would add; the whole row when it's alone, naming them); then Roll and Apply, each only with someone to act on. Once everything is given and no save waits, "Undo for …" takes back what you applied, not what others did.
+- Hover, press, disabled and focus follow Material 3's current values.
+- A save card's Roll rolls for all your targets still to save, whatever is selected; Add is the only button following the selection.
+- Shift on a target's avatar only removes it, and not once it was given something: undo first.
 - Hovering Roll or Add highlights whom they act on, as Apply does.
+- Players who can read the card's item (their own, or a party member's they observe) see its effects on every target, still to come or given, before the GM applies them.
+- Targets whose token is hidden don't show to players until revealed. A target whose token was deleted keeps its actor's row, as in dnd5e, and shows once. Who owns or observes a target sees its hit points before and after, as the GM does.
 - A damage roll's die sits at the end, where its total lands.
 - A rerolled die keeps its old values beside it, greyed out; pointing at one goes back to it.
 - Reroll cards: one line per die, its values left to right; rerolling the same roll again grows the newest card.

@@ -3,7 +3,7 @@
  * Flags: `strike` on attacks, `attack` (its attack's id) on damage, `own` on damage with its own card.
  * dnd5e has no damage-to-attack link: its Damage button uses the latest attack.
  */
-import { DAMAGE_TYPES, MODULE_ID, TEMPLATES, attempt, dropGroup, format, hasDamage, isUsage, named, summariesOn, tagIcon, typeStyle, usageOf } from "./common.mjs";
+import { DAMAGE_TYPES, MODULE_ID, TEMPLATES, attempt, dropGroup, format, hasDamage, isUsage, named, summariesOn, tagIcon, typeStyle, usageOf, whileBusy } from "./common.mjs";
 import { diceLanded, releaseDice } from "./dice.mjs";
 import { redraw } from "./redraw.mjs";
 
@@ -181,9 +181,7 @@ async function onAgainAction(event, target) {
 
 async function rollFromCard(usage, event, target, options) {
   const host = game.messages.get(target.closest("[data-steady-rolls-host]")?.dataset.steadyRollsHost) ?? usage;
-  target.disabled = true;
-  await attempt("roll the damage", () => rollStrikeDamage(usage, attackOf(host), event, options));
-  target.disabled = false;
+  await whileBusy(target, () => attempt("roll the damage", () => rollStrikeDamage(usage, attackOf(host), event, options)));
 }
 
 /** A button as its "again" version: its icon with a plus, its own tooltip, optionally another action. */

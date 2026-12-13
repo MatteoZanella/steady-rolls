@@ -4,7 +4,7 @@
  */
 import { rollsSaveOf, saveSight, savesAreMine } from "./access.mjs";
 import { MULTIPLIERS } from "./amounts.mjs";
-import { attempt, dropGroup, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey } from "./common.mjs";
+import { attempt, dropGroup, glyph, inTurn, isSaveCard, named, rollerOf, saveOutcome, summariesOn, targetKey, whileBusy } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
 import { showRoll } from "./foot.mjs";
 import { targetList } from "./list.mjs";
@@ -153,7 +153,7 @@ export function withSaveList(Base) {
     _onClickAction(event, target) {
       if ( this.#listed && (target.dataset.action === "rollSave") ) {
         const key = target.dataset.steadyRollsSave;
-        if ( key ) return rollingFrom(target, rollFor(this.parent, [key], () => super._onClickAction(event, target)));
+        if ( key ) return rollingFrom(target, () => rollFor(this.parent, [key], () => super._onClickAction(event, target)));
         if ( !this.#canRoll() ) return;
       }
       return super._onClickAction(event, target);
@@ -183,18 +183,16 @@ export function withSaveList(Base) {
 }
 
 /**
- * Swap a clicked Roll for the rolling die at once, so nothing moves when the save arrives;
- * back to Roll if none does (dialog cancelled).
+ * Swap a clicked Roll for the rolling die at once, so nothing moves when the save arrives, busy meanwhile (common.mjs
+ * whileBusy: a second click rolls nothing); back to Roll if none arrives (dialog cancelled).
  */
-function rollingFrom(button, rolled) {
-  if ( !button.isConnected ) return rolled;
+function rollingFrom(button, roll) {
+  if ( !button.isConnected ) return roll();
   const label = Array.from(button.childNodes);
-  button.setAttribute("aria-busy", "true");
-  button.replaceChildren(glyph("rolling"));
-  return Promise.resolve(rolled).finally(() => {
-    if ( !button.isConnected ) return;
-    button.removeAttribute("aria-busy");
-    button.replaceChildren(...label);
+  return whileBusy(button, async () => {
+    button.replaceChildren(glyph("rolling"));
+    try { return await roll(); }
+    finally { if ( button.isConnected ) button.replaceChildren(...label); }
   });
 }
 

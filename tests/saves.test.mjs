@@ -47,50 +47,27 @@ beforeEach(() => {
   });
 });
 
+/** Tokens on the scene, found by their uuid. */
+function onScene(...tokens) {
+  const byUuid = new Map(tokens.map(t => [t.document.uuid, { object: t }]));
+  globalThis.fromUuidSync = uuid => byUuid.get(uuid) ?? null;
+}
+
 describe("the Save button", () => {
-  it("rolls for the user's selected tokens still to save, listed or not (they join with their save), not others'", async () => {
-    const [mine, theirs, fresh] = [token("mine"), token("theirs", false), token("fresh")];
-    await load(saveCard([], [mine.document.uuid, theirs.document.uuid]));
-    canvas.tokens.controlled = [mine, theirs, fresh];
-    click();
-    expect(model.rolled).toEqual([mine, fresh]);
-  });
-
-  it("rolls for the targeted tokens before the selected ones", async () => {
-    const [aimed, chosen] = [token("aimed"), token("chosen")];
-    await load(saveCard([], [aimed.document.uuid, chosen.document.uuid]));
-    game.user.targets = new Set([aimed]);
-    canvas.tokens.controlled = [chosen];
-    click();
-    expect(model.rolled).toEqual([aimed]);
-  });
-
-  it("rolls for the user's character when nothing is selected, if its token is to save", async () => {
-    const pc = token("pc");
-    await load(saveCard([], [pc.document.uuid]));
-    game.user.character = new Actor("Actor.pc");
-    game.user.character.getActiveTokens = () => [pc];
-    click();
-    expect(model.rolled).toEqual([pc]);
-  });
-
-  it("with nothing targeted or selected (as after a reload), rolls for the user's own targets still waiting", async () => {
-    const [mine, theirs, done] = [token("mine"), token("theirs", false), token("done")];
-    const byUuid = new Map([mine, theirs, done].map(t => [t.document.uuid, { object: t }]));
-    globalThis.fromUuidSync = uuid => byUuid.get(uuid) ?? null;
+  it("rolls for every target still to save that the user rolls for, whatever is selected or targeted", async () => {
+    const [mine, theirs, done, fresh] = [token("mine"), token("theirs", false), token("done"), token("fresh")];
+    onScene(mine, theirs, done, fresh);
     await load(saveCard([done.document.uuid], [mine.document.uuid, theirs.document.uuid, done.document.uuid]));
+    canvas.tokens.controlled = [fresh, theirs];
+    game.user.targets = new Set([fresh]);
     click();
     expect(model.rolled).toEqual([mine]);
   });
 
-  it("skips tokens that already rolled, and rolls nothing if all did", async () => {
-    const [done, fresh] = [token("done"), token("fresh")];
-    await load(saveCard([done.document.uuid], [done.document.uuid, fresh.document.uuid]));
-    canvas.tokens.controlled = [done, fresh];
-    click();
-    expect(model.rolled).toEqual([fresh]);
-
-    model.rolled = undefined;
+  it("rolls nothing once all the user's targets have saved, and warns", async () => {
+    const done = token("done");
+    onScene(done);
+    await load(saveCard([done.document.uuid], [done.document.uuid]));
     canvas.tokens.controlled = [done];
     click();
     expect(model.rolled).toBeUndefined();
@@ -99,22 +76,23 @@ describe("the Save button", () => {
 });
 
 describe("a save card's two buttons", () => {
-  it("split the GM's selection: Roll for the creature (listed or not), Add for a player's character, which its player rolls", async () => {
+  it("are Roll for the card's waiting targets the user rolls for, and Add for the selection not yet listed", async () => {
     game.user.isGM = true;
     const { pick } = await import("../scripts/picking.mjs");
     const piece = (id, hasPlayerOwner) => ({ name: id, actor: { uuid: `Actor.${id}`, isOwner: true, hasPlayerOwner }, document: { uuid: `Scene.s.Token.${id}` } });
     const [akra, spawn, ghost] = [piece("akra", true), piece("spawn", false), piece("ghost", false)];
+    onScene(akra, spawn, ghost);
     const card = saveCard([], [ghost.document.uuid, akra.document.uuid]);
     await load(card);
     canvas.tokens.controlled = [akra, spawn, ghost];
     const { rolls, tokens } = pick(card);
-    expect([rolls, tokens]).toEqual([[spawn, ghost], []]); // Akra listed: neither rolled by the GM nor added again.
-    canvas.tokens.controlled = [piece("beiro", true)];
-    expect(pick(card).tokens.map(t => t.name)).toEqual(["beiro"]);
-    expect(pick(card).rolls).toEqual([]);
+    // Akra is a player's: its player rolls it. Spawn isn't listed: Add first, then Roll.
+    expect([rolls, tokens]).toEqual([[ghost], [spawn]]);
+    canvas.tokens.controlled = [];
+    expect(pick(card).rolls).toEqual([ghost]);
   });
 
-  it("are one for a mixed selection: some to roll for and some only to add, the GM's Add adds all of them, rolling none", async () => {
+  it("add a whole selection none of which is listed, and roll for none of it", async () => {
     game.user.isGM = true;
     const { pick } = await import("../scripts/picking.mjs");
     const piece = (id, hasPlayerOwner) => ({ name: id, actor: { uuid: `Actor.${id}`, isOwner: true, hasPlayerOwner }, document: { uuid: `Scene.s.Token.${id}` } });

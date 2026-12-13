@@ -2,18 +2,14 @@
 import { appliesDamageTo, givesEffectsTo } from "./access.mjs";
 import { amountLabel, choicesOf, engineFor } from "./amounts.mjs";
 import { appliedTo, undoDamage } from "./applied.mjs";
-import { MODULE_ID, actorOf, attempt, element, fewNames, format, glyph, inTurn, localize, memoOf, quiet } from "./common.mjs";
-import { appliedEffect, applierFor } from "./effects.mjs";
+import { MODULE_ID, actorOf, attempt, element, format, glyph, inTurn, localize, memoOf, namesLabel, whileBusy } from "./common.mjs";
+import { appliedEffect, applierFor, givenByMe } from "./effects.mjs";
+import { foldTo } from "./fold.mjs";
 import { holding } from "./redraw.mjs";
 
 /** What the card gave a target, in words: its damage, then its effects. */
 export function givenNames(applied, effects) {
   return [...(applied ? [amountLabel({ total: applied.amount, temp: applied.temp })] : []), ...effects.map(e => e.name)];
-}
-
-/** A row's undo button, labelled with everything the card gave the target. */
-export function undoButton(name, applied, effects) {
-  return quiet("undo", format("STEADY_ROLLS.Applied.Undo", { name, what: givenNames(applied, effects).join(", ") }), "steady-rolls-undo");
 }
 
 /**
@@ -29,12 +25,11 @@ export function gaveTo(card, actor) {
 /** Apply names whom it gives to ("Apply to Goblin, Orc +2"); what it gives is in its tooltip. */
 export function applyButton(card, ready) {
   const names = ready.map(r => r.name);
-  const label = names.length ? format("STEADY_ROLLS.Apply.To", { names: fewNames(names) }) : localize("DND5E.Apply");
   const damage = ready.some(r => r.options) ? [localize(`STEADY_ROLLS.Apply.${(card.damage.type === "healing") ? "Healing" : "Damage"}`)] : [];
   const what = [...damage, ...new Set(ready.flatMap(r => r.effects.map(e => e.name)))];
   const button = element("button", "", { type: "button", disabled: !ready.length });
   button.dataset.steadyRollsPrimary = "";
-  button.append(glyph("applyAll"), element("span", "steady-rolls-for", { textContent: label }));
+  button.append(glyph("applyAll"), ...namesLabel("STEADY_ROLLS.Apply.To", names));
   if ( names.length ) {
     const full = format("STEADY_ROLLS.Apply.Gives", { what: what.join(", "), names: names.join(", ") });
     button.ariaLabel = full;
@@ -89,32 +84,27 @@ function tokenOf(key) {
   return document?.object ?? document?.getActiveTokens?.()[0] ?? null;
 }
 
-export function appliedLine(card, done) {
-  const line = element("div", "steady-rolls-applied");
-  const undo = element("button", "steady-rolls-quiet", { type: "button", textContent: localize("STEADY_ROLLS.Apply.UndoAll") });
-  undo.addEventListener("click", () => undoAll(card, done.map(d => d.key), undo));
-  pointsAt(undo, card, done.map(d => d.key));
-  const names = done.map(d => d.name);
-  const text = element("span", "", { textContent: format("STEADY_ROLLS.Apply.Done", { names: fewNames(names) }) });
-  if ( names.length > 3 ) text.dataset.tooltip = names.join(", ");
-  line.append(text, undo);
-  return line;
+/**
+ * Once this user has nothing left to give and no save waits: Undo for everyone this user gave something to ("Undo for
+ * Goblin, Orc +2"), taking back only what this user gave; what others gave stays, a row's amount undoes it.
+ */
+export function undoMineButton(card, mine) {
+  const names = mine.map(m => m.name);
+  const what = mine.flatMap(m => givenNames(m.applied, m.effects));
+  const label = format("STEADY_ROLLS.Apply.UndoMine", { names: names.join(", "), what: [...new Set(what)].join(", ") });
+  const button = element("button", "", { type: "button", ariaLabel: label });
+  button.dataset.tooltip = label;
+  button.append(glyph("undo"), ...namesLabel("STEADY_ROLLS.Apply.UndoFor", names));
+  button.addEventListener("click", () => undoAll(card, mine.map(m => m.key), button, { mine: true }));
+  pointsAt(button, card, mine.map(m => m.key));
+  return button;
 }
 
-/** Undo all as an icon beside Apply, for when only some targets have been given theirs. */
-export function undoAllIcon(card, done) {
-  const names = done.map(d => d.name).join(", ");
-  const label = `${localize("STEADY_ROLLS.Apply.UndoAll")} · ${format("STEADY_ROLLS.Apply.Done", { names })}`;
-  const undo = element("button", "steady-rolls-undo-all", { type: "button", ariaLabel: label });
-  undo.dataset.tooltip = label;
-  undo.append(glyph("undo"));
-  undo.addEventListener("click", () => undoAll(card, done.map(d => d.key), undo));
-  pointsAt(undo, card, done.map(d => d.key));
-  return undo;
+export function applyTargets(card, ready, button, { stay = false } = {}) {
+  return whileBusy(button, () => giveTo(card, ready, { stay }));
 }
 
-export async function applyTargets(card, ready, button, { stay = false } = {}) {
-  button.disabled = true;
+async function giveTo(card, ready, { stay }) {
   const { damage, host } = card;
   const damages = damage ? engineFor(damage).damages : [];
   const failed = [];
@@ -136,28 +126,45 @@ export async function applyTargets(card, ready, button, { stay = false } = {}) {
   const memo = memoOf(host);
   memo.failures = failed;
   // A row's own Apply keeps the list open; otherwise drop the manual fold so it folds once all is given.
-  if ( stay ) memo.folded = false;
-  else delete memo.folded;
-  card.fill();
-}
-
-export async function undoAll(card, keys, button) {
-  button.disabled = true;
-  memoOf(card.host).failures = [];
-  await holding(() => Promise.all(keys.map(key => inTurn(actorOf(key)?.uuid ?? key, () => attempt("undo", () => undoFor(card, key))))));
-  card.fill();
+  if ( stay ) {
+    memo.folded = false;
+    return card.fill();
+  }
+  delete memo.folded;
+  return settle(card);
 }
 
 /**
- * Take back only what this user may give (a player may hold one permission but not the other).
- * The actor is looked up again after deleting effects: a token's actor is rebuilt when it changes.
+ * Draw the list after its foot's Apply or Undo: the fold or unfold that brings is the click's doing, so it morphs as
+ * by hand, and the redraw the change queued waits for the motion (it would draw the card anew mid-way, cutting it).
  */
-async function undoFor(card, key) {
+function settle(card) {
+  const list = card.html?.querySelector(".steady-rolls-targets");
+  if ( !list ) return card.fill();
+  return holding(() => foldTo(list, card));
+}
+
+/** Take back what the card gave these targets; `mine`: only what this user gave. */
+export function undoAll(card, keys, button, { mine = false } = {}) {
+  return whileBusy(button, async () => {
+    memoOf(card.host).failures = [];
+    await holding(() => Promise.all(keys.map(key => inTurn(actorOf(key)?.uuid ?? key, () => attempt("undo", () => undoFor(card, key, mine))))));
+    await settle(card);
+  });
+}
+
+/**
+ * Take back only what this user may give (a player may hold one permission but not the other); `mine`, of that, only
+ * what this user gave. The actor is looked up again after deleting effects: a token's actor is rebuilt when it changes.
+ */
+async function undoFor(card, key, mine) {
   const actor = actorOf(key);
-  const ids = givesEffectsTo(actor) ? card.effects.map(e => appliedEffect(actor, e, card.host)?.id).filter(Boolean) : [];
-  if ( ids.length ) await actor.deleteEmbeddedDocuments("ActiveEffect", ids);
+  const given = givesEffectsTo(actor) ? card.effects.map(e => appliedEffect(actor, e, card.host)).filter(e => e && (!mine || givenByMe(e))) : [];
+  if ( given.length ) await actor.deleteEmbeddedDocuments("ActiveEffect", given.map(e => e.id));
   const now = actorOf(key);
-  if ( appliesDamageTo(now) && appliedTo(card.record, now).length ) await undoDamage(card.record, now);
+  const entries = appliedTo(card.record, now);
+  const ours = !mine || entries.every(entry => !entry.by || (entry.by === game.user.id));
+  if ( appliesDamageTo(now) && entries.length && ours ) await undoDamage(card.record, now);
 }
 
 /** _applyEffectToActor is dnd5e-protected: if it is renamed, warn once rather than fail silently per target. */

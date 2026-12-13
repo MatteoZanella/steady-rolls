@@ -48,9 +48,14 @@ export function turn(icon, from, to) {
 /**
  * Fold or open a list (`change` redraws it in place), each target gliding between row and pill (FLIP).
  * Only transforms and clipping animate: animating sizes would reflow the wrapping pills.
+ * @returns {Promise<void>}  Settled once the motion is done (at once, without motion).
  */
 export function morph(list, change) {
-  if ( still() ) return change();
+  if ( still() ) {
+    change();
+    return Promise.resolve();
+  }
+  const motion = [];
   const items = [...list.querySelectorAll("[data-key]")];
   // Relative to the list, not the screen: the chat log scrolls meanwhile to keep the caption in place.
   const within = (item, box) => {
@@ -77,8 +82,8 @@ export function morph(list, change) {
   const after = list.getBoundingClientRect();
   const now = new Map(items.map(item => [item, { ...within(item, after), parts: parts(item, after) }]));
   list.style.overflow = "clip";
-  list.animate([{ blockSize: `${origin.height}px` }, { blockSize: `${after.height}px` }], FOLDING)
-    .finished.catch(() => {}).then(() => list.style.removeProperty("overflow"));
+  motion.push(list.animate([{ blockSize: `${origin.height}px` }, { blockSize: `${after.height}px` }], FOLDING)
+    .finished.catch(() => {}).then(() => list.style.removeProperty("overflow")));
   for ( const item of items ) {
     const [a, b] = [before.get(item), now.get(item)];
     if ( !a.width || !b.width ) continue;
@@ -94,7 +99,7 @@ export function morph(list, change) {
       from.clipPath = `inset(${inset} round ${a.height / 2}px)`;
       to.clipPath = "inset(0px 0px 0px 0px round 0px)";
     }
-    item.animate([from, to], FOLDING);
+    motion.push(item.animate([from, to], FOLDING).finished.catch(() => {}));
     const glided = new Set();
     b.parts.forEach((part, i) => {
       const was = a.parts[i];
@@ -111,4 +116,5 @@ export function morph(list, change) {
       part.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], FOLDING);
     }
   }
+  return Promise.all(motion).then(() => {});
 }

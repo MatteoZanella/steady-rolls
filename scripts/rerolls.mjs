@@ -2,7 +2,7 @@
  * Rerolls: click a die in a breakdown to roll it again (Heroic Inspiration, Indomitable...), with
  * undo, and an info card of the module's own message type. History is kept in the roll's options.
  */
-import { MODULE_ID, TEMPLATES, attempt, element, labelled } from "./common.mjs";
+import { MODULE_ID, TEMPLATES, attempt, element, labelled, whileBusy } from "./common.mjs";
 import { diceLanded } from "./dice.mjs";
 import { abilitiesIn, replaceRoll, titleFrom, titleOf } from "./modes.mjs";
 import { redraw } from "./redraw.mjs";
@@ -316,9 +316,7 @@ export function rerollCardModel() {
     static async #undo(event, button) {
       const message = this.target;
       if ( !message ) return;
-      button.disabled = true;
-      await attempt("undo the reroll", () => undo(message, Number(button.dataset.roll), button.dataset.reroll));
-      button.disabled = false;
+      await whileBusy(button, () => attempt("undo the reroll", () => undo(message, Number(button.dataset.roll), button.dataset.reroll)));
     }
   };
 }

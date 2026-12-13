@@ -194,7 +194,7 @@ function amountNodes(calc) {
 
 /**
  * An amount's cell. With `act` (rows.mjs rowAct: for who may act on the row) the amount is the row's Apply, or its
- * Undo once given, a button saying so; else a value.
+ * Undo once given: a button showing its number at rest and the action's icon on hover; else a value.
  * @param {{ kind: "apply"|"undo", label: string }|null} [act]
  */
 export function amountCell(engine, taken, act = null) {
@@ -231,6 +231,8 @@ export function amountCell(engine, taken, act = null) {
     amount.type = "button";
     amount.dataset.steadyRollsAct = act.kind;
     amount.ariaLabel = act.label;
+    // Shown in place of the number on hover or focus (CSS), which keeps its width.
+    amount.append(glyph(act.kind, { className: "steady-rolls-amount-act" }));
   }
   const tooltip = [byHand, act?.label].filter(Boolean).join("<br>");
   if ( tooltip ) amount.dataset.tooltip = tooltip;
@@ -327,7 +329,7 @@ export function damageSection(engine, key, taken) {
   if ( fixed ) for ( const button of multipliers.children ) button.disabled = true;
   nodes.push(multipliers);
   const part = section("DND5E.Damage", "damage", ...nodes);
-  const hp = (seesHitPoints() && !fixed) ? hitPoints(taken) : null;
+  const hp = (seesHitPoints(taken.actor) && !fixed) ? hitPoints(taken) : null;
   if ( hp ) {
     const temp = (hp.from.temp || hp.to.temp) ? ` · ${localize("DND5E.Temp")} ${hp.from.temp} → ${hp.to.temp}` : "";
     part.firstElementChild.append(element("span", "steady-rolls-hp", { textContent: `${localize("DND5E.HP")} ${hp.from.value} → ${hp.to.value}${temp}` }));

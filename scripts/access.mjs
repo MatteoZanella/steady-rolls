@@ -78,13 +78,36 @@ export function givesEffectsTo(actor) {
   return givesEffects() && (tierOf(actor) === "act");
 }
 
-/** Whether a user sees a target's effects: those it may give, else (observing) those given. */
-export function seesEffects(actor) {
-  return givesEffectsTo(actor) ? "choose" : (observes(actor) ? "given" : null);
+/**
+ * Whether a user knows what a card's item gives: who may read the item (its sheet lists its effects), as Foundry's
+ * OBSERVER: its owner, an observer of its actor (a party member), the GM. Limited shows only its name.
+ */
+export function knowsItem(item) {
+  return !!item?.testUserPermission?.(game.user, "OBSERVER");
 }
 
-export function seesHitPoints() {
-  return game.user.isGM;
+/**
+ * Whether a user sees a target's effects: "choose" those it may give; "known" all, given or still to come, read-only
+ * (it may read the card's item, so this reveals nothing), on any target, even a pill; "given" (observing the target)
+ * those given; else none. dnd5e shows players who can't apply none at all.
+ */
+export function seesEffects(actor, item) {
+  if ( givesEffectsTo(actor) ) return "choose";
+  if ( knowsItem(item) ) return "known";
+  return observes(actor) ? "given" : null;
+}
+
+/** Whether a user sees a target's hit points (before and after the damage): who observes it (its sheet shows them). */
+export function seesHitPoints(actor) {
+  return game.user.isGM || observes(actor);
+}
+
+/**
+ * Whether a user sees a target in a card's list at all: as Foundry draws its token, a hidden one only for the GM (a
+ * hidden creature's pill would spoil the ambush; dnd5e's cards show it). Revealed, it shows (redraw.mjs onTokenChange).
+ */
+export function seesTarget(token) {
+  return game.user.isGM || !token?.hidden;
 }
 
 /** Whether a user may add or remove a card's targets: who may change the owner, as Foundry. */

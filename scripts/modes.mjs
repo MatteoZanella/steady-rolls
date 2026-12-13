@@ -4,7 +4,7 @@
  */
 import { resistsFor, seesChallenge, showsResisted } from "./access.mjs";
 import { deathResist } from "./death.mjs";
-import { MODULE_ID, attempt, badge, element, format, glyph, labelled, localize, memoOf, ownIn, setOpen } from "./common.mjs";
+import { MODULE_ID, attempt, badge, element, format, glyph, labelled, localize, memoOf, ownIn, setOpen, whileBusy } from "./common.mjs";
 import { isPlaying, isRolling } from "./dice.mjs";
 import {
   buildD20, buildDamage, canChange, canModify, changeRolls, diceOf, evaluateWith, isFixed, keyed,
@@ -530,9 +530,7 @@ function modeButton(icon, label, pressed, onClick) {
   }
   button.addEventListener("click", async event => {
     event.stopPropagation();
-    button.disabled = true;
-    await attempt("switch the roll", onClick);
-    button.disabled = false;
+    await whileBusy(button, () => attempt("switch the roll", onClick));
   });
   return button;
 }

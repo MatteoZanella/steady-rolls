@@ -27,10 +27,11 @@ import { REROLL_TYPE, decorateRerolls, refreshRerollCards, rerollCardModel } fro
 import { decorateBonuses } from "./bonuses.mjs";
 import { markAbilities } from "./captions.mjs";
 import { onPreApplyDamage } from "./applied.mjs";
+import { stampGiver } from "./effects.mjs";
 import { refreshFeet } from "./foot.mjs";
 import { showAmounts, withTargetList } from "./list.mjs";
 import { onPreCreateSelfTarget, onTargetsChanged } from "./picking.mjs";
-import { onActorChange, onEffectChange, onItemChange } from "./redraw.mjs";
+import { onActorChange, onEffectChange, onItemChange, onTokenChange } from "./redraw.mjs";
 import { onSaveCardRoll, withSaveList } from "./saves.mjs";
 import { withConcentrationResult, withConcentrationSave } from "./concentration.mjs";
 import { onPreCreateHitDie } from "./hitdice.mjs";
@@ -366,6 +367,9 @@ Hooks.once("init", () => {
   Hooks.on("targetToken", refreshButtons);
   // Only the cards showing what changed are redrawn (redraw.mjs).
   Hooks.on("updateActor", onActorChange);
+  Hooks.on("updateToken", onTokenChange);
+  Hooks.on("preCreateActiveEffect", stampGiver);
+  Hooks.on("preUpdateActiveEffect", stampGiver);
   Hooks.on("createActiveEffect", effect => onEffectChange(effect));
   Hooks.on("updateActiveEffect", onEffectChange);
   Hooks.on("deleteActiveEffect", effect => onEffectChange(effect));

@@ -96,22 +96,21 @@
     <p class="steady-rolls-empty">{{ localize "DND5E.Tokens.NoTargets" }}</p>
     {{/unless}}
 </div>
-{{!-- One row: on a save card the Save button (saves.mjs), Apply (list.mjs), then Add as an icon, which only adds
-     (list.mjs showNewcomers); each shown only when it has someone to act on. --}}
+{{!-- One row (foot.mjs): Add first, fixed, to whoever may change the targets; then, each only with someone to act on,
+     on a save card Roll, and Apply (at the end, Undo for whom this user gave to). --}}
 <div class="steady-rolls-foot">
-{{#each saveButtons}}
-<div class="card-buttons steady-rolls-save-roll">
-    <button type="button" data-tooltip aria-label="{{ ../saveLabel }}" {{> saveAction }}>
-        {{{ steady-rolls-icon "die" }}}
-        <span class="steady-rolls-for"></span>
-    </button>
-</div>
-{{/each}}
-<div class="card-buttons steady-rolls-apply" hidden></div>
 <div class="card-buttons steady-rolls-adds" hidden>
     <button type="button" aria-label="{{ localize "STEADY_ROLLS.Targets.Add" }}">
         {{{ steady-rolls-icon "fa-user-plus" }}}
     </button>
 </div>
+{{#each saveButtons}}
+<div class="card-buttons steady-rolls-save-roll">
+    <button type="button" data-tooltip aria-label="{{ ../saveLabel }}" {{> saveAction }}>
+        {{{ steady-rolls-icon "die" }}}
+    </button>
+</div>
+{{/each}}
+<div class="card-buttons steady-rolls-apply" hidden></div>
 </div>
 {{/with}}

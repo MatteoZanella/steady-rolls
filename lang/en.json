@@ -101,9 +101,6 @@
       "Private": "Hidden save",
       "Rolling": "Rolling"
     },
-    "Applied": {
-      "Undo": "Undo on {name}: {what}"
-    },
     "Apply": {
       "To": "Apply to {names}",
       "Gives": "Apply {what} to {names}",
@@ -112,9 +109,8 @@
       "Changed": "Given {given}, now {amount}",
       "Damage": "damage",
       "Healing": "healing",
-      "Done": "Applied to {names}",
-      "UndoAll": "Undo all",
-      "Undo": "Undo",
+      "UndoFor": "Undo for {names}",
+      "UndoMine": "Undo what you applied ({what}) to {names}",
       "Failed": "Couldn't apply to {name}"
     },
     "Target": {
@@ -171,6 +167,7 @@
       "Undo": "Undo {what}",
       "Given": "{amount}, given",
       "Nothing": "Nothing to apply: {amount}",
+      "NoneChosen": "Choose an effect to apply",
       "Set": "{multiplier}"
     },
     "Targets": {
@@ -178,7 +175,9 @@
       "RemoveSave": "Remove {name} from the targets, its save deleted",
       "Details": "Details",
       "Add": "Add to the targets",
+      "AddNames": "Add {names}",
       "AddNone": "Target or select tokens to add",
+      "UndoFirst": "Undo what was given before removing this target",
       "AddListed": "{names} already listed"
     },
     "Pending": {

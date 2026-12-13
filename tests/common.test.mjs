@@ -12,3 +12,33 @@ describe("glyph", () => {
     expect(glyph("fa-trash", { label: "Delete" }).ariaLabel).toBe("Delete");
   });
 });
+
+describe("whileBusy", () => {
+  it("runs a button's task once at a time: aria-disabled, not disabled (it keeps focus), and freed after, even on failure", async () => {
+    const { isBusy, whileBusy } = await import("../scripts/common.mjs");
+    const button = document.createElement("button");
+    let finish;
+    let runs = 0;
+    const task = () => { runs++; return new Promise(resolve => { finish = resolve; }); };
+    const first = whileBusy(button, task);
+    await whileBusy(button, task); // Ignored while busy.
+    expect(runs).toBe(1);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(isBusy(button)).toBe(true);
+    finish();
+    await first;
+    expect(button.hasAttribute("aria-disabled")).toBe(false);
+    expect(isBusy(button)).toBe(false);
+    await whileBusy(button, async () => { throw new Error("refused"); }).catch(() => {});
+    expect(isBusy(button)).toBe(false);
+  });
+
+  it("gives back a button's own aria-disabled after", async () => {
+    const { whileBusy } = await import("../scripts/common.mjs");
+    const button = document.createElement("button");
+    button.setAttribute("aria-disabled", "true");
+    await whileBusy(button, async () => {});
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+  });
+});

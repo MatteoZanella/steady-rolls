@@ -3,7 +3,7 @@
  * rolled with the prompt as its origin, so dnd5e folds it into the prompt instead of a second card.
  */
 import { savesAreMine } from "./access.mjs";
-import { TEMPLATES, attempt, format, named, summariesOn } from "./common.mjs";
+import { TEMPLATES, attempt, format, named, summariesOn, whileBusy } from "./common.mjs";
 import { CAPTION_ICONS, abilitiesIn, titleFrom } from "./modes.mjs";
 
 /** Whether a prompt asks for a concentration save. */
@@ -67,9 +67,7 @@ export function withConcentrationSave(Base) {
     const config = { event };
     if ( button.ability in CONFIG.DND5E.abilities ) config.ability = button.ability;
     if ( button.dc ) config.target = Number(button.dc);
-    target.disabled = true;
-    await attempt("roll the concentration save", () => actor.rollConcentration(config, {}, { data: { system: { origin: this.parent.id } } }));
-    target.disabled = false;
+    await whileBusy(target, () => attempt("roll the concentration save", () => actor.rollConcentration(config, {}, { data: { system: { origin: this.parent.id } } })));
   }
 
   const Subclass = class extends Base {

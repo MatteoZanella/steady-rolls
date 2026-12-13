@@ -2,7 +2,7 @@
  * A card's effects per target: whether each is given, and the toggles and stacks that show it.
  * A hidden dnd5e `effect-application` element does the applying.
  */
-import { actorOf, attempt, element, format, isSaveCard, localize, memoOf, setState } from "./common.mjs";
+import { MODULE_ID, actorOf, attempt, element, format, isSaveCard, localize, memoOf, setState, whileBusy } from "./common.mjs";
 
 /** Hand-made effect choices, kept in the card's memory so they survive redraws. */
 function choicesOn(host) {
@@ -31,6 +31,23 @@ export function chosenFor(host, key, effect, { known, missed }) {
  * The enabled effect the actor got from this card, matched by source as dnd5e does and by origin message,
  * so the same effect from an earlier card doesn't count.
  */
+/**
+ * preCreateActiveEffect and preUpdateActiveEffect: an effect given from a card (its origin a message, as dnd5e's
+ * effect application sets it, from our list or its tray) records who gave it, for "Undo what you applied" (foot.mjs).
+ */
+export function stampGiver(effect, changes, options, userId) {
+  const origin = foundry.utils.getProperty(changes, "system.origin.message");
+  if ( (typeof origin !== "string") || !origin.startsWith("ChatMessage.") ) return;
+  if ( effect.id && effect.parent?.effects.has(effect.id) ) foundry.utils.setProperty(changes, `flags.${MODULE_ID}.by`, userId);
+  else effect.updateSource({ [`flags.${MODULE_ID}.by`]: userId });
+}
+
+/** Whether this user gave a given effect; unknown (given before it was recorded): yes. */
+export function givenByMe(effect) {
+  const by = effect?.flags?.[MODULE_ID]?.by;
+  return !by || (by === game.user.id);
+}
+
 export function appliedEffect(actor, effect, host) {
   const source = effect.inCompendium ? "compendiumSource" : "duplicateSource";
   return actor?.effects.find(e => !e.disabled && (e._stats?.[source] === effect.uuid)
@@ -58,7 +75,7 @@ export function effectToggle({ effect, on, applied, readonly }, named = false) {
     type: "button", ariaLabel: removes ? format("STEADY_ROLLS.Effect.Remove", { effect: effect.name }) : effect.name
   });
   setState(toggle, state);
-  if ( readonly ) toggle.ariaDisabled = "true";
+  if ( readonly ) toggle.setAttribute("aria-disabled", "true");
   else toggle.disabled = state === "waiting";
   if ( !applied ) toggle.ariaPressed = String(!!on);
   toggle.dataset.uuid = effect.uuid;
@@ -77,15 +94,16 @@ const STACKED = 3;
 
 /**
  * A stack of effect discs that opens the row's drawer: those the target gets, or all faded if none.
- * `folded`: the folded pill's copy, shown only when folded (CSS).
+ * `folded`: the folded pill's copy, shown only when folded (CSS); `still`: a pill's, only shown (no drawer).
  */
-export function effectStack(states, { limit = STACKED, folded = false } = {}) {
+export function effectStack(states, { limit = STACKED, folded = false, still = false } = {}) {
   const gets = states.filter(s => s.on || s.applied);
   const shown = gets.length ? gets : states;
   const names = gets.map(s => s.effect.name);
   const label = `${localize("DND5E.EFFECT.Tab")}: ${names.length ? names.join(", ") : localize("STEADY_ROLLS.Effect.None")}`;
-  const stack = element("button", `steady-rolls-effect-stack${folded ? " steady-rolls-fold-fx" : ""}`, { type: "button", ariaLabel: label, tabIndex: -1 });
-  stack.dataset.steadyRollsDrawer = "";
+  const stack = still ? element("span", "steady-rolls-effect-stack", { role: "img", ariaLabel: label })
+    : element("button", `steady-rolls-effect-stack${folded ? " steady-rolls-fold-fx" : ""}`, { type: "button", ariaLabel: label, tabIndex: -1 });
+  if ( !still ) stack.dataset.steadyRollsDrawer = "";
   stack.dataset.tooltip = label;
   const waiting = states.some(s => !s.applied && !s.readonly && (s.on === null));
   setState(stack, states.every(s => s.applied) ? "applied" : waiting ? "waiting" : gets.length ? "apply" : "nothing");
@@ -110,14 +128,11 @@ export function applierFor(host) {
 }
 
 export async function onEffect(card, key, toggle) {
-  if ( toggle.ariaDisabled === "true" ) return;
+  if ( toggle.getAttribute("aria-disabled") === "true" ) return;
   const effect = card.effects.find(e => e.uuid === toggle.dataset.uuid);
   if ( !effect ) return;
   const applied = appliedEffect(actorOf(key), effect, card.host);
-  if ( applied ) {
-    toggle.disabled = true;
-    await attempt("remove the effect", () => applied.delete());
-  }
+  if ( applied ) await whileBusy(toggle, () => attempt("remove the effect", () => applied.delete()));
   else choicesOn(card.host).set(choiceOf(key, effect), toggle.ariaPressed !== "true");
   card.fill();
 }

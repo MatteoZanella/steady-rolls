@@ -35,13 +35,14 @@
   /* dnd5e's gold is 2.6:1 on the light parchment: darkened (same hue and chroma) to read as text. */
   --sr-on: oklch(from var(--dnd5e-color-gold) 0.47 c h);
   --sr-state-hover: color-mix(in oklab, var(--color-text-primary) 8%, transparent);
-  --sr-state-press: color-mix(in oklab, var(--color-text-primary) 12%, transparent);
+  /* Material 3's state layers: hover 8%, focus and press 10%. */
+  --sr-state-press: color-mix(in oklab, var(--color-text-primary) 10%, transparent);
   --sr-layer-hover: linear-gradient(var(--sr-state-hover), var(--sr-state-hover));
   --sr-layer-press: linear-gradient(var(--sr-state-press), var(--sr-state-press));
   --sr-focus: var(--color-text-primary);
-  /* Disabled contents at half strength stay readable: a disabled Add says why. */
-  --sr-disabled-fill: color-mix(in oklab, var(--color-text-primary) 5%, transparent);
-  --sr-disabled-content: color-mix(in oklab, var(--color-text-primary) 50%, transparent);
+  /* Material 3's disabled: container 12%, content 38%; a disabled control says why in its tooltip. */
+  --sr-disabled-fill: color-mix(in oklab, var(--color-text-primary) 12%, transparent);
+  --sr-disabled-content: color-mix(in oklab, var(--color-text-primary) 38%, transparent);
   --sr-disabled-on: color-mix(in oklab, var(--color-text-primary) 12%, transparent);
   /* Motion: morph.mjs FOLDING mirrors these values in JS. */
   --sr-fast: 150ms;
@@ -659,7 +660,7 @@
     }
     &:has(> .steady-rolls-bar > button.dice-roll:not(:disabled):hover:not(:has(.steady-rolls-resistible:hover))):not(.steady-rolls-outcome *) { background-image: var(--sr-layer-hover); }
     &:has(> .steady-rolls-bar > button.dice-roll:focus-visible) {
-      outline: 2px solid var(--sr-focus);
+      outline: 3px solid var(--sr-focus);
       outline-offset: 2px;
     }
     /* dnd5e's Shift-delete, moved into the box (steady-rolls.mjs leadDelete) over its leading icon. The button draws
@@ -690,7 +691,7 @@
         text-shadow: none;
       }
       &:focus-visible > i {
-        outline: 2px solid var(--sr-focus);
+        outline: 3px solid var(--sr-focus);
         outline-offset: 2px;
       }
       > i {
@@ -701,10 +702,9 @@
         font-size: var(--font-size-12);
         inline-size: var(--sr-control);
         place-items: center;
-        transition: background-color var(--sr-fast);
       }
       &:hover > i { background-image: linear-gradient(color-mix(in oklab, var(--sr-bad) 8%, transparent), color-mix(in oklab, var(--sr-bad) 8%, transparent)); }
-      &:active > i { background-image: linear-gradient(color-mix(in oklab, var(--sr-bad) 12%, transparent), color-mix(in oklab, var(--sr-bad) 12%, transparent)); }
+      &:active > i { background-image: linear-gradient(color-mix(in oklab, var(--sr-bad) 10%, transparent), color-mix(in oklab, var(--sr-bad) 10%, transparent)); }
     }
     &:has(> .steady-rolls-caption) > .message-delete { block-size: calc(var(--sr-chip) - 1px); }
   }
@@ -819,7 +819,7 @@
       inset: -0.1875rem;
       position: absolute;
     }
-    &:is(button:not([aria-disabled="true"]):hover) { color: var(--color-text-primary); }
+    &:is(button:not([aria-disabled="true"]:not([data-steady-rolls-busy])):hover) { color: var(--color-text-primary); }
     &:is(span) {
       background-color: var(--sr-toggle-container);
       border: none;
@@ -856,7 +856,7 @@
     &:hover:has(> .steady-rolls-bar > button.steady-rolls-call:not(:disabled)) { background-image: var(--sr-layer-hover); }
     &:active:has(> .steady-rolls-bar > button.steady-rolls-call:not(:disabled)) { background-image: var(--sr-layer-press); }
     &:has(button.steady-rolls-call:focus-visible) {
-      outline: 2px solid var(--sr-focus);
+      outline: 3px solid var(--sr-focus);
       outline-offset: 2px;
     }
     &:has(button.steady-rolls-call:disabled) { cursor: progress; }
@@ -940,7 +940,7 @@
         border-start-end-radius: var(--sr-group-round);
         padding-inline-end: 2px;
       }
-      &:is([aria-checked="true"], :active:not([aria-disabled="true"])) {
+      &:is([aria-checked="true"], :active:not([aria-disabled="true"]:not([data-steady-rolls-busy]))) {
         border-radius: var(--sr-group-round);
         padding-inline: 0;
       }
@@ -1085,7 +1085,7 @@
     cursor: not-allowed;
     .steady-rolls-resist-face { border-color: var(--sr-line); }
   }
-  .steady-rolls-bar:has(> .resist:focus-visible) .steady-rolls-resistible .steady-rolls-resist-face { outline: 2px solid var(--sr-focus); }
+  .steady-rolls-bar:has(> .resist:focus-visible) .steady-rolls-resistible .steady-rolls-resist-face { outline: 3px solid var(--sr-focus); }
   .steady-rolls-bar > .steady-rolls-mode.resist {
     block-size: 1px;
     border: 0;
@@ -1153,12 +1153,15 @@
     padding: 0 0.25em;
     &:is(:hover, :focus-visible) { color: var(--color-text-primary); }
   }
-  /* State layers as a background image, so the control's surface, line and shadow stay; Foundry's hover fill and line cancelled. */
+  /* State layers as a background image, so the control's surface, line and shadow stay; Foundry's hover fill and line cancelled.
+     No fade between states, as Material Web's buttons: enabled, disabled, on or off at once (a fade showed a new label or
+     icon in the old look); the layers themselves can't fade (images), Material Web's hover fades in 15ms anyway.
+     Foundry fades every button (0.25s): cancelled here. */
   :where(.steady-rolls-quiet, .steady-rolls-tool, .steady-rolls-amount, .steady-rolls-effect, .steady-rolls-effect-stack, .steady-rolls-source,
     .steady-rolls-drawer .multiplier-button, button[data-steady-rolls-again], .steady-rolls-apply > button, .steady-rolls-mode, .steady-rolls-save,
     :is(.steady-rolls-adds, .steady-rolls-save-roll, .steady-rolls-break) > button, [data-steady-rolls-row] button):is(button) {
-    transition: background-color var(--sr-fast), border-color var(--sr-fast), box-shadow var(--sr-fast), color var(--sr-fast);
-    &:not(:disabled, [aria-disabled="true"]) {
+    transition: none;
+    &:not(:disabled, [aria-disabled="true"]:not([data-steady-rolls-busy])) {
       &:hover {
         --button-hover-background-color: var(--button-background-color);
         --button-hover-border-color: var(--button-border-color);
@@ -1176,7 +1179,7 @@
     position: absolute;
   }
   :is(.steady-rolls-effect, .steady-rolls-effect-stack):is(button):is(:hover, :active) { background-image: none; }
-  :is(.steady-rolls-effect, .steady-rolls-effect-stack):is(button):not(:disabled, [aria-disabled="true"]) {
+  :is(.steady-rolls-effect, .steady-rolls-effect-stack):is(button):not(:disabled, [aria-disabled="true"]:not([data-steady-rolls-busy])) {
     &:hover .steady-rolls-fx::after { background: var(--sr-state-hover); }
     &:active .steady-rolls-fx::after { background: var(--sr-state-press); }
   }
@@ -1191,7 +1194,7 @@
     }
   }
   :is(button, [role="button"], [tabindex]):focus-visible {
-    outline: 2px solid var(--sr-focus);
+    outline: 3px solid var(--sr-focus);
     outline-offset: 2px;
   }
   /* Open row: a surface a step up (4%), not the hover layer (8%). */
@@ -1419,8 +1422,8 @@
       cursor: var(--cursor-pointer, pointer);
       /* The avatar lets the click through to the row; its remove button, once shown (Shift held), doesn't. */
       > .steady-rolls-who { pointer-events: none; }
-      &:has(.steady-rolls-save:not(:disabled, [aria-busy]):hover) { background-image: var(--sr-layer-hover); }
-      &:has(.steady-rolls-save:not(:disabled, [aria-busy]):active) { background-image: var(--sr-layer-press); }
+      &:has(.steady-rolls-save:not(:disabled, [data-steady-rolls-busy]):hover) { background-image: var(--sr-layer-hover); }
+      &:has(.steady-rolls-save:not(:disabled, [data-steady-rolls-busy]):active) { background-image: var(--sr-layer-press); }
     }
   }
   .steady-rolls-who {
@@ -1624,17 +1627,48 @@
       inline-size: var(--sr-chip);
       justify-content: center;
       min-inline-size: var(--sr-chip);
-      /* Still to give: a tonal icon button, as the caption's tools (the ruler); given, the toggle's container. */
-      &:not([data-steady-rolls-state=applied]) {
-        --button-background-color: var(--sr-tint);
-        --button-hover-background-color: var(--sr-tint);
-        background-color: var(--sr-tint);
+      /* No effect chosen: the disabled recipe, in place so nothing moves. */
+      &[aria-disabled="true"]:not([data-steady-rolls-busy]) {
+        --button-background-color: var(--sr-disabled-fill);
+        --button-hover-background-color: var(--sr-disabled-fill);
+        background-color: var(--sr-disabled-fill);
         box-shadow: none;
+        color: var(--sr-disabled-content);
+        cursor: default;
       }
     }
+    /* A row's Apply or Undo (amounts.mjs amountCell): its number at rest, the action's icon in its place on hover,
+       the number kept (hidden) so the width doesn't change. */
+    &[data-steady-rolls-act] { position: relative; }
+    /* Number and icon cross-fade together: the number hidden at once left the cell empty while the icon faded in. */
+    &[data-steady-rolls-act] > * { transition: opacity var(--sr-fast) var(--sr-ease); }
+    > .steady-rolls-amount-act {
+      display: grid;
+      font-size: var(--font-size-14);
+      inset: 0;
+      opacity: 0;
+      place-items: center;
+      position: absolute;
+    }
+  }
+  /* Not the icon button of a row without damage: it already shows its action (M3: hover is a state layer only). */
+  .steady-rolls-targets:not([data-steady-rolls-folded]) .steady-rolls-amount[data-steady-rolls-act]:not(.steady-rolls-amount-icon):is(:hover, :focus-visible) {
+    > :not(.steady-rolls-amount-act) { opacity: 0; }
+    > .steady-rolls-amount-act { opacity: 1; }
   }
   .steady-rolls-targets:not([data-steady-rolls-folded]) > .steady-rolls-target {
+    /* At rest, ready and given look apart: still to give, a tonal button, as the caption's tools (the ruler); given,
+       the toggle's container. */
+    .steady-rolls-amount[data-steady-rolls-act=apply] {
+      --button-background-color: var(--sr-tint);
+      --button-hover-background-color: var(--sr-tint);
+      background-color: var(--sr-tint);
+      box-shadow: none;
+    }
     .steady-rolls-amount[data-steady-rolls-state=applied] {
+      /* M3: a state layer takes the colour of the content it sits under, here the toggle's tone. */
+      --sr-layer-hover: linear-gradient(color-mix(in oklab, var(--sr-toggle-tone) 8%, transparent), color-mix(in oklab, var(--sr-toggle-tone) 8%, transparent));
+      --sr-layer-press: linear-gradient(color-mix(in oklab, var(--sr-toggle-tone) 10%, transparent), color-mix(in oklab, var(--sr-toggle-tone) 10%, transparent));
       --button-background-color: var(--sr-toggle-container);
       --button-hover-background-color: var(--sr-toggle-container);
       background-color: var(--sr-toggle-container);
@@ -1647,16 +1681,23 @@
   .steady-rolls-targets[data-steady-rolls-folded] .steady-rolls-amount > .steady-rolls-kind,
   .steady-rolls-pill .steady-rolls-amount > .steady-rolls-kind {
     display: inline-block;
-    margin-inline: 0 0.1875em;
+    margin-inline: 0 0.3125em;
   }
-  /* 1.25cap, not em: an em-sized icon stood out above the digits. */
+  /* A pill's kind icon (a die, a damage type) marks the number, it isn't one: under the digits' height (cap, not em:
+     an em-sized icon stood out above them), faded, a little apart, read as a separator. */
   .steady-rolls-amount > .steady-rolls-kind,
   .steady-rolls-glance > .steady-rolls-kind {
-    font-size: 1.25cap;
+    font-size: 0.875cap;
+    opacity: 0.6;
+  }
+  /* Centred on the digits, as in an amount (a flex box): on the baseline, the smaller icon sat 1.5px low. */
+  .steady-rolls-glance:has(> .steady-rolls-kind) {
+    align-items: center;
+    display: inline-flex;
   }
   .steady-rolls-glance > .steady-rolls-kind {
-    margin-inline-end: 0.25em;
-    opacity: 0.75;
+    display: block;
+    margin-inline-end: 0.3125em;
   }
   /* A multiplier set by hand (amounts.mjs amountCell): a dotted underline, not a second number in the column. */
   .steady-rolls-amount[data-steady-rolls-set] > .steady-rolls-digits {
@@ -1716,6 +1757,13 @@
       > img { opacity: 0.3; }
     }
   }
+  /* A read-only effect pill in the drawer: a disabled toggle (the rule below), its disc faint too. Discs on a row or a
+     pill keep their look: grey there means not given, so it can't also mean "not yours to change". */
+  .steady-rolls-effect-pill[aria-disabled="true"]:not([data-steady-rolls-busy]) > .steady-rolls-fx > img {
+    filter: grayscale(1);
+    opacity: 0.38;
+  }
+  .steady-rolls-effect[aria-disabled="true"]:not([data-steady-rolls-busy]) { cursor: default; }
   .steady-rolls-effect:not(.steady-rolls-effect-pill) {
     --button-border-color: transparent;
     --button-hover-border-color: transparent;
@@ -1805,6 +1853,11 @@
     :is(.steady-rolls-name, .steady-rolls-name > span, .steady-rolls-glance, .steady-rolls-amount) { text-box: trim-both cap alphabetic; }
     .steady-rolls-name > span { overflow: clip visible; }
   }
+  /* A pill's effects, for who knows the card's item (rows.mjs pillEffects): read-only, the folded pill's size. */
+  .steady-rolls-pill > .steady-rolls-effect-stack .steady-rolls-fx {
+    --sr-fx: 1rem;
+    --sr-fx-ring: 1.5px;
+  }
   .steady-rolls-glance {
     color: var(--sr-muted);
     flex: none;
@@ -1887,10 +1940,10 @@
     color: var(--sr-toggle-tone);
   }
   /* A toggle disabled, one rule for all (Material's): its content faint; off, the plain line; on, the text's colour at 12%. */
-  :is(.steady-rolls-mode:is(button), .steady-rolls-source, .steady-rolls-drawer .multiplier-button):is(:disabled, [aria-disabled="true"], span):not(#sr-none) {
+  :is(.steady-rolls-mode:is(button), .steady-rolls-source, .steady-rolls-drawer .multiplier-button, .steady-rolls-effect-pill[aria-disabled="true"]):is(:disabled, [aria-disabled="true"]:not([data-steady-rolls-busy]), span):not(#sr-none) {
     border-color: var(--sr-line);
     color: var(--sr-disabled-content);
-    &:is([aria-pressed="true"], [aria-checked="true"], .steady-rolls-source:not(.off)) {
+    &:is([aria-pressed="true"], [aria-checked="true"], .steady-rolls-source:not(.off), [data-steady-rolls-state=applied]) {
       --button-background-color: var(--sr-disabled-on);
       background-color: var(--sr-disabled-on);
       border-color: transparent;
@@ -1924,22 +1977,22 @@
   :is(.steady-rolls-adds, .steady-rolls-save-roll) > button {
     flex-wrap: nowrap;
   }
-  /* One control at a time on the avatar: the chevron on hover; Shift held, undo or the trash. */
+  /* One control at a time on the avatar: the chevron on hover; Shift held, the trash (refused once given: aria-disabled). */
   .steady-rolls-who > button {
     opacity: 0;
     pointer-events: none;
   }
-  .steady-rolls-who > :is(.steady-rolls-undo, .steady-rolls-remove) {
-    --sr-who-tone: var(--color-text-primary);
+  .steady-rolls-who > .steady-rolls-remove {
+    --sr-who-tone: var(--sr-bad);
     background-color: color-mix(in oklab, var(--sr-who-tone) 16%, var(--sr-paper));
     color: var(--sr-who-tone);
     scale: 0.6;
-    transition: opacity var(--sr-fast) var(--sr-ease), scale var(--sr-medium) var(--sr-ease), background-color var(--sr-fast);
-    &:not(:disabled):hover { background-image: linear-gradient(color-mix(in oklab, var(--sr-who-tone) 8%, transparent), color-mix(in oklab, var(--sr-who-tone) 8%, transparent)); }
-    &:not(:disabled):active { background-image: linear-gradient(color-mix(in oklab, var(--sr-who-tone) 12%, transparent), color-mix(in oklab, var(--sr-who-tone) 12%, transparent)); }
+    transition: opacity var(--sr-fast) var(--sr-ease), scale var(--sr-medium) var(--sr-ease);
+    &:not(:disabled, [aria-disabled="true"]:not([data-steady-rolls-busy])):hover { background-image: linear-gradient(color-mix(in oklab, var(--sr-who-tone) 8%, transparent), color-mix(in oklab, var(--sr-who-tone) 8%, transparent)); }
+    &:not(:disabled, [aria-disabled="true"]:not([data-steady-rolls-busy])):active { background-image: linear-gradient(color-mix(in oklab, var(--sr-who-tone) 10%, transparent), color-mix(in oklab, var(--sr-who-tone) 10%, transparent)); }
     &:focus-visible { scale: 1; }
+    &[aria-disabled="true"]:not([data-steady-rolls-busy]) { --sr-who-tone: var(--sr-disabled-content); cursor: not-allowed; }
   }
-  .steady-rolls-who > .steady-rolls-remove { --sr-who-tone: var(--sr-bad); }
   /* Undo Foundry's gold glow and ring on a clicked button (the keyboard keeps its outline). */
   .steady-rolls-who > button {
     border: none;
@@ -1956,7 +2009,8 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .steady-rolls-target:is(:hover, [data-steady-rolls-hover], :has(:focus-visible)) .steady-rolls-who:has(> .steady-rolls-open) > .steady-rolls-avatar { opacity: 0.3; }
+  /* Dimmed under the chevron only where it shows: not in a folded list, whose pills hide it. */
+  .steady-rolls-targets:not([data-steady-rolls-folded]) > .steady-rolls-target:is(:hover, [data-steady-rolls-hover], :has(:focus-visible)) .steady-rolls-who:has(> .steady-rolls-open) > .steady-rolls-avatar { opacity: 0.3; }
   .steady-rolls-open > i { transition: rotate var(--sr-medium) var(--sr-ease); }
   .steady-rolls-open[aria-expanded="true"] > i { rotate: 180deg; }
   @media (hover: none) {
@@ -2040,7 +2094,7 @@
         font-weight: bold;
       }
     }
-    .steady-rolls-effect-pill .steady-rolls-fx { --sr-fx: 1.125rem; margin-inline-start: -0.25rem; }
+    .steady-rolls-effect-pill .steady-rolls-fx { --sr-fx: var(--sr-pill-fx); }
   }
   .steady-rolls-sources {
     display: flex;
@@ -2072,6 +2126,11 @@
     &:is(.off, [data-steady-rolls-state=nothing]) {
       color: var(--sr-off);
       > .steady-rolls-defence { opacity: 0.4; }
+    }
+    /* M3's avatar chip: the disc as far from the start as from the top and bottom (inside the 1px border). */
+    &.steady-rolls-effect-pill {
+      --sr-pill-fx: 1.125rem;
+      padding-inline-start: calc((var(--sr-chip) - 2px - var(--sr-pill-fx)) / 2);
     }
   }
   .steady-rolls-source {
@@ -2105,8 +2164,10 @@
     box-shadow: var(--sr-shadow-raised);
     font-family: var(--dnd5e-font-roboto-condensed);
     font-size: var(--font-size-13);
-    gap: 0.375em;
+    /* Material 3's spacing for a button this size: 12px from its edges, 8px between its icon and its words. */
+    gap: 0.5em;
     inline-size: 100%;
+    padding-inline: 0.75rem;
     text-transform: none;
     &[data-steady-rolls-primary] {
       --button-border-color: var(--sr-primary-line);
@@ -2129,20 +2190,10 @@
       color: var(--sr-disabled-content);
     }
   }
-  .steady-rolls-apply > button:not(.steady-rolls-undo-all) {
+  .steady-rolls-apply > button {
     flex-wrap: nowrap;
     overflow: hidden;
     white-space: nowrap;
-  }
-  .steady-rolls-applied > button {
-    --button-background-color: var(--sr-surface-raised);
-    --button-border-color: var(--sr-border-interactive);
-    box-shadow: var(--sr-shadow-raised);
-    color: var(--color-text-primary);
-    font-family: var(--dnd5e-font-roboto-condensed);
-    font-size: var(--font-size-13);
-    padding: 0 0.5rem;
-    text-transform: none;
   }
   .request-card > .card-summary {
     border: none;
@@ -2152,7 +2203,8 @@
   }
   .steady-rolls-break { margin-block-start: 0.5rem; }
   .request-card > .card-buttons:not(:has(> button:not([hidden]))) { display: none; }
-  /* A target list's buttons, one row: Roll and Apply share it, Add (an icon) at its end; each only with someone to act on. */
+  /* A target list's buttons, one row (foot.mjs): Add first, fixed, an icon (the whole row when nothing else is to do);
+     the rest shared by Roll and Apply (or Undo at the end), each only with someone to act on. */
   .steady-rolls-foot {
     align-items: start;
     display: flex;
@@ -2160,8 +2212,8 @@
     margin-block-start: 0.375em;
     &:not(:has(> :not([hidden]))) { display: none; }
     > [hidden] { display: none; }
-    > :is(.steady-rolls-save-roll, .steady-rolls-apply) { flex: 1 1 0; min-inline-size: 0; }
-    > .steady-rolls-adds { flex: none; }
+    > :is(.steady-rolls-save-roll, .steady-rolls-apply, .steady-rolls-adds[data-steady-rolls-wide]) { flex: 1 1 0; min-inline-size: 0; }
+    > .steady-rolls-adds:not([data-steady-rolls-wide]) { flex: none; }
     /* Side by side, one height: the primary's. */
     > * > button { --input-height: 2.25em; block-size: 2.25em; }
   }
@@ -2171,26 +2223,51 @@
     inline-size: 2.25em;
     justify-content: center;
     padding: 0;
+    position: relative;
   }
-  .steady-rolls-apply:has(> .steady-rolls-undo-all) {
-    column-gap: 0.375em;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    > :not(button) { grid-column: 1 / -1; }
+  .steady-rolls-adds[data-steady-rolls-wide] > button {
+    inline-size: 100%;
+    overflow: hidden;
+    padding: 0 0.75rem;
+    white-space: nowrap;
   }
-  .steady-rolls-apply > .steady-rolls-undo-all {
-    --input-height: 2.25em;
-    block-size: 2.25em;
-    inline-size: 2.25em;
-    justify-content: center;
-    padding: 0;
+  /* Add's icon as Material's person_add: its "+" on the start side, so a badge at the icon's top end covers no "+". */
+  .steady-rolls-adds > button > i { scale: -1 1; }
+  /* Add alone is an icon button: Material 3's icon size for one (24dp in 40dp; 16px in our 29px), not a text
+     button's 18dp. */
+  .steady-rolls-adds:not([data-steady-rolls-wide]) > button > i { font-size: 1rem; }
+  /* Whom Add would add, counted: a dot of the icon's own colour on the icon's bottom-trailing corner (where the
+     person's shoulder is; its "+" is at the start), cut out of the icon by a mask as the attack button's plus is, so
+     the gap is the button's own background on any theme and state. Its number in the button's surface colour,
+     condensed and bold; two characters at most ("9+"). The button keeps its size and the dot stays inside it. */
+  .steady-rolls-adds:has(.steady-rolls-add-count) > button > i {
+    /* In the icon's own (mirrored) box: the dot's centre 2px from its left (18px from its trailing edge before the
+       mirror) and 14px down; a 1.5px gap around the dot's 4.67px radius. */
+    mask-image: radial-gradient(circle at 0.125em 0.875em, transparent 0.3854em, #000 0.4167em);
   }
-  .steady-rolls-applied {
-    align-items: center;
-    display: flex;
-    justify-content: space-between;
+  .steady-rolls-add-count {
+    /* The icon's colour (the button's, inherited); the number's own fill, so currentColor stays the icon's. */
+    -webkit-text-fill-color: var(--sr-surface-raised);
+    background-color: currentColor;
+    block-size: 0.5833rem;
+    border-radius: 50%;
+    font-family: var(--dnd5e-font-roboto-condensed);
+    font-size: 0.5rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    inline-size: 0.5833rem;
+    /* Icon (20x16px, centred): bottom-trailing corner at (50% + 10px, 50% + 8px); the dot's centre 2px in from it. */
+    inset-block-start: calc(50% + 0.0833rem);
+    inset-inline-start: calc(50% + 0.2083rem);
+    line-height: 0.5833rem;
+    pointer-events: none;
+    position: absolute;
+    text-align: center;
+    &[data-steady-rolls-wide] { font-size: 0.375rem; letter-spacing: -0.03em; }
   }
-  :is(.steady-rolls-failed, .steady-rolls-applied, .steady-rolls-hp, .steady-rolls-more) {
+  /* namesLabel: the names cut with "…", the count after them never. */
+  .steady-rolls-count { flex: none; }
+  :is(.steady-rolls-failed, .steady-rolls-hp, .steady-rolls-more) {
     color: var(--sr-muted);
     font-size: var(--font-size-12);
   }
@@ -2227,8 +2304,11 @@
       }
     }
   }
+  /* Working on a click (common.mjs whileBusy): aria-disabled for assistive tech, its look kept (left out of every
+     disabled rule), as a grey flash would come and go before the redraw. */
+  button[data-steady-rolls-busy] { cursor: progress; }
   /* Foundry lights up disabled buttons on hover too: keep them at rest. */
-  button:is(:disabled, [aria-disabled="true"]) {
+  button:is(:disabled, [aria-disabled="true"]:not([data-steady-rolls-busy])) {
     --button-hover-background-color: var(--button-background-color);
     --button-hover-border-color: var(--button-border-color);
     --button-hover-text-color: var(--button-text-color);
@@ -2281,6 +2361,8 @@
 :is(.chat-log, .chat-popout) .message .steady-rolls-reroll {
   flex-wrap: wrap;
   row-gap: 0;
+  /* As far below the name as a roll card's box: those come after dnd5e's empty chat-card, one content gap (4px) down. */
+  .message-content > &:first-child { margin-block-start: 4px; }
   > .steady-rolls-reroll-chain {
     flex: 1 0 100%;
     min-block-size: var(--sr-row);
@@ -2307,9 +2389,9 @@
 }
 
 :is(.chat-popout, #chat-log, .chat-log)[data-modifier-shift] .message .steady-rolls-roll > .message-delete { display: flex; }
-/* Shift held */
-:is(.chat-popout, #chat-log, .chat-log)[data-modifier-shift] .message .steady-rolls-who:has(> :is(.steady-rolls-undo, .steady-rolls-remove)) {
-  > :is(.steady-rolls-undo, .steady-rolls-remove) {
+/* Shift held: the bin (refused once given: greyed, its tooltip saying why); none in a folded list, which hides it. */
+:is(.chat-popout, #chat-log, .chat-log)[data-modifier-shift] .message .steady-rolls-targets:not([data-steady-rolls-folded]) .steady-rolls-who:has(> .steady-rolls-remove) {
+  > .steady-rolls-remove {
     opacity: 1;
     pointer-events: auto;
     scale: 1;

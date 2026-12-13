@@ -47,8 +47,8 @@ describe("applied damage", () => {
     await applyDamage(applied, goblin, 5, { [`${HP}.value`]: 18, [`${HP}.temp`]: 0 }, card);
     expect(goblin.update).toHaveBeenCalledTimes(2); // No other write: no GM needed.
     expect(applied.appliedTo(card, goblin)).toEqual([
-      { amount: 7, hp: { value: -7, temp: 0, tempmax: 0 }, choices: { multiplier: 1 } },
-      { amount: 5, hp: { value: -5, temp: 0, tempmax: 0 } }
+      { amount: 7, hp: { value: -7, temp: 0, tempmax: 0 }, by: game.user.id, choices: { multiplier: 1 } },
+      { amount: 5, hp: { value: -5, temp: 0, tempmax: 0 }, by: game.user.id }
     ]);
     expect(applied.appliedTo(game.messages.add(new Message({ type: "damage" })), goblin)).toEqual([]);
   });
@@ -58,7 +58,7 @@ describe("applied damage", () => {
     const card = game.messages.add(new Message({ type: "healing" }));
     const cleric = actor();
     await applyDamage(applied, cleric, 0, { [`${HP}.value`]: 30, [`${HP}.temp`]: 8 }, card);
-    expect(applied.appliedTo(card, cleric)).toEqual([{ amount: 0, hp: { value: 0, temp: 8, tempmax: 0 } }]);
+    expect(applied.appliedTo(card, cleric)).toEqual([{ amount: 0, hp: { value: 0, temp: 8, tempmax: 0 }, by: game.user.id }]);
     await applied.undoDamage(card, cleric);
     expect(cleric.system.attributes.hp.temp).toBe(0);
   });

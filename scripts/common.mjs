@@ -13,8 +13,12 @@ export function isUsage(message) {
   return !!message?.system?.rendersSummaries;
 }
 
+/** Each targeted token's actor uuid, so a target whose token is deleted still finds its actor. */
+const actorsOfTokens = new Map();
+
 /** A target's key: its token's uuid, or its actor's without a token. */
 export function targetKey(descriptor) {
+  if ( descriptor.token && descriptor.actor ) actorsOfTokens.set(descriptor.token, descriptor.actor);
   return descriptor.token ?? descriptor.actor;
 }
 
@@ -49,12 +53,42 @@ export function rolledOn(card) {
 }
 
 
-/** Up to three names, else two and how many more ("Goblin, Orc +3"). */
-export function fewNames(names) {
-  return (names.length <= 3) ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
+/**
+ * A button's words naming whom it acts on ("Roll for Krusk, Zanna"): up to three names, else two and a count after
+ * them ("+3"). The words cut with "…" when too long (CSS) and the count never does, so a narrow button still says how many.
+ * @param {string} key  A string taking {names}.
+ */
+export function namesLabel(key, names) {
+  const few = names.length <= 3;
+  const nodes = [element("span", "steady-rolls-for", { textContent: format(key, { names: (few ? names : names.slice(0, 2)).join(", ") }) })];
+  if ( !few ) nodes.push(element("span", "steady-rolls-count", { textContent: `+${names.length - 2}` }));
+  return nodes;
 }
 
 const turns = new Map();
+
+/**
+ * Run a button's task once at a time, as a loading button (Primer's): aria-disabled, so it keeps focus (disabled
+ * would drop it), further clicks ignored here (aria-disabled doesn't stop them), and its look kept (busy, the CSS
+ * leaves out of the disabled look): a grey flash came and went before the redraw.
+ */
+export async function whileBusy(button, task) {
+  if ( isBusy(button) ) return;
+  const was = button.getAttribute("aria-disabled");
+  button.dataset.steadyRollsBusy = "";
+  button.setAttribute("aria-disabled", "true");
+  try { return await task(); }
+  finally {
+    delete button.dataset.steadyRollsBusy;
+    if ( was === null ) button.removeAttribute("aria-disabled");
+    else button.setAttribute("aria-disabled", was);
+  }
+}
+
+/** Whether a button is working on a click (whileBusy), not disabled for a reason. */
+export function isBusy(button) {
+  return "steadyRollsBusy" in button.dataset;
+}
 
 /** Run a task after the others of its key, so changes to one document don't overwrite each other. */
 export function inTurn(key, task) {
@@ -154,9 +188,13 @@ export async function attempt(what, task) {
   catch(err) { console.error(`${MODULE_ID} | Could not ${what}`, err); }
 }
 
-/** The actor a target's key stands for; null if it no longer exists. */
+/**
+ * The actor a target's key stands for; null if it no longer exists. A deleted token falls back to
+ * its actor, as dnd5e's TargetsField.resolve does; an unlinked token's actor went with it.
+ */
 export function actorOf(key) {
-  const document = fromUuidSync(key, { strict: false });
+  const fallback = actorsOfTokens.get(key);
+  const document = fromUuidSync(key, { strict: false }) ?? (fallback ? fromUuidSync(fallback, { strict: false }) : null);
   return document?.actor ?? ((document?.documentName === "Actor") ? document : null);
 }
 

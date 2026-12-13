@@ -14,7 +14,10 @@ function pruned(actor) {
   return Object.fromEntries(ids.map(id => [recordOf(id), _del]));
 }
 
-/** @returns {{ amount: number, hp: { value: number, temp: number, tempmax: number }, choices?: object }[]} */
+/**
+ * @returns {{ amount: number, hp: { value: number, temp: number, tempmax: number }, choices?: object, by?: string }[]}
+ *   `by`: the user who applied it (none on records older than it).
+ */
 export function appliedTo(message, actor) {
   return (message && actor?.getFlag(MODULE_ID, `applied.${message.id}`)) || [];
 }
@@ -32,7 +35,7 @@ export function onPreApplyDamage(actor, amount, updates, options = {}) {
   };
   // Temporary hit points granted count as an application of no amount.
   if ( !(amount || change.temp || change.tempmax) ) return;
-  const entry = { amount, hp: change, ...(options[MODULE_ID] ? { choices: options[MODULE_ID] } : {}) };
+  const entry = { amount, hp: change, by: game.user.id, ...(options[MODULE_ID] ? { choices: options[MODULE_ID] } : {}) };
   Object.assign(updates, pruned(actor), { [recordOf(message.id)]: [...appliedTo(message, actor), entry] });
 }
 

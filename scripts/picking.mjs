@@ -49,39 +49,35 @@ function removeTarget(owner, key) {
 }
 
 /**
- * This user's tokens for a card: `rolls` for the Save button, `tokens` for the Add button; with neither, a
- * STEADY_ROLLS.Targets `reason`.
+ * This user's tokens for a card. `rolls`, for Roll: on a save card, every target still to roll that this user rolls for
+ * (rollsFor: a player's characters, the GM's unowned), whatever is selected, as Apply acts on every row. `tokens`, for
+ * Add, the only control following the canvas: the targeted, else selected, else the user's character, not yet listed;
+ * with none, a STEADY_ROLLS.Targets `reason`.
  * @param {HTMLElement|null} [list]  The list as drawn; required unless a save card.
  * @returns {{ rolls: Token5e[], tokens: Token5e[], reason?: string, names?: string[] }}
  */
 export function pick(host, list = null) {
   const save = isSaveCard(host);
-  const none = reason => ({ rolls: [], tokens: [], reason });
-  if ( !save && !list ) return none("AddNone");
   const { listed, waiting } = save ? saveKeys(host)
-    : { listed: new Set(Array.from(list.querySelectorAll("[data-key]"), row => row.dataset.key)), waiting: new Set() };
-  const has = (keys, token) => keys.has(token.document.uuid) || keys.has(token.actor.uuid);
-  const adds = editsTargets(targetsOwner(host));
-  // Targeted, else selected, else the user's character; on a save card, last, the targets still waiting (rollsFor keeps
-  // the user's own: a player's characters, the GM's unowned), so Roll survives a reload, which clears the selection.
-  const waitingTokens = () => Array.from(waiting, key => {
+    : { listed: new Set(list ? Array.from(list.querySelectorAll("[data-key]"), row => row.dataset.key) : []), waiting: new Set() };
+  const rolls = Array.from(waiting, key => {
     const document = fromUuidSync(key, { strict: false });
     return document?.object ?? document?.getActiveTokens?.()[0] ?? null;
-  });
-  const tiers = [Array.from(game.user.targets), canvas.tokens?.controlled ?? [], game.user.character?.getActiveTokens().slice(0, 1) ?? [],
-    ...(save ? [waitingTokens()] : [])];
+  }).filter(token => token?.actor && rollsFor(token));
+  const none = { rolls, tokens: [], reason: "AddNone" };
+  if ( !save && !list ) return none;
+  if ( !editsTargets(targetsOwner(host)) ) return none;
+  const has = token => listed.has(token.document.uuid) || listed.has(token.actor.uuid);
+  const tiers = [Array.from(game.user.targets), canvas.tokens?.controlled ?? [], game.user.character?.getActiveTokens().slice(0, 1) ?? []];
   let why = null;
   for ( const tier of tiers ) {
     const actors = tier.filter(token => token?.actor);
-    const rolls = save ? actors.filter(token => rollsFor(token) && (has(waiting, token) || !has(listed, token))) : [];
-    const tokens = adds ? actors.filter(token => !has(listed, token) && !rolls.includes(token)) : [];
-    // Mixed: one button only, so Add them all and roll for none.
-    if ( rolls.length && tokens.length ) return { rolls: [], tokens: [...rolls.filter(token => !has(listed, token)), ...tokens] };
-    if ( rolls.length || tokens.length ) return { rolls, tokens };
-    const known = actors.filter(token => has(listed, token));
+    const tokens = actors.filter(token => !has(token));
+    if ( tokens.length ) return { rolls, tokens };
+    const known = actors.filter(has);
     if ( !why && known.length ) why = { reason: "AddListed", names: known.map(token => token.name) };
   }
-  return { ...none("AddNone"), ...why };
+  return { ...none, ...why };
 }
 
 /** A save card's listed keys (its targets and who rolled, less those removed by hand) and its targets still to roll. */

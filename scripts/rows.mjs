@@ -4,10 +4,11 @@
  */
 import { appliesDamageTo, seesEffects } from "./access.mjs";
 import { INLINE, amountCell, amountLabel, damageSection, defenceChips, engineFor, matters, section, takes } from "./amounts.mjs";
-import { applyTargets, gaveTo, givenNames, undoAll, undoButton } from "./apply.mjs";
+import { appliedTo } from "./applied.mjs";
+import { applyTargets, gaveTo, givenNames, undoAll } from "./apply.mjs";
 import { actorOf, element, format, glyph, isOpen, isSaveCard, localize, memoOf, quiet, rolledOn, rollerOf, setOpen, setState } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
-import { appliedEffect, chosenFor, effectStack, effectToggle } from "./effects.mjs";
+import { appliedEffect, chosenFor, effectStack, effectToggle, givenByMe } from "./effects.mjs";
 import { declare } from "./redraw.mjs";
 
 /*
@@ -54,17 +55,22 @@ export function moveSave(row) {
 /* -------------------------------------------- */
 
 /**
- * The card's effects as a row's target gets them; observers see only those already given (readonly).
+ * The card's effects as a target gets them (access.mjs seesEffects): to choose; all, read-only, given or still to
+ * come as the card would give them (its outcome, its save); or only those given, read-only. Shown only, none that
+ * dnd5e conceals (ActiveEffect5e#isConcealed).
  * @returns {{ effect: ActiveEffect5e, on: boolean|null, applied: ActiveEffect5e|null, readonly?: boolean }[]}
  */
-function effectStates(card, { key, actor, known, missed }) {
+export function effectStates(card, { key, actor, known, missed }) {
   const { host } = card;
-  const sees = seesEffects(actor);
+  const sees = seesEffects(actor, host.getAssociatedItem?.());
   if ( !sees ) return [];
   return card.effects.flatMap(effect => {
     const applied = appliedEffect(actor, effect, host);
     if ( sees === "choose" ) return [{ effect, on: chosenFor(host, key, effect, { known, missed }), applied }];
-    return applied ? [{ effect, on: true, applied, readonly: true }] : [];
+    // Only shown, as dnd5e shows effects: not one it conceals from this user (an unidentified item's, one marked so).
+    if ( (applied ?? effect).isConcealed ) return [];
+    if ( applied ) return [{ effect, on: true, applied, readonly: true }];
+    return (sees === "known") ? [{ effect, on: chosenFor(host, key, effect, { known, missed }), applied: null, readonly: true }] : [];
   });
 }
 
@@ -109,8 +115,9 @@ function cardShows(card) {
 /**
  * Fill a row: compute what it takes, gives and could give, then draw it.
  * @param {{ canEdit: boolean, waits: Function, rolling: boolean, open: string|null }} state  The card's, shared by its rows.
- * @returns {{ acts: boolean, pending: boolean, owed: boolean, got: boolean, waiting: boolean, ready: object|null, done: object|null }}
- *   `got`: given something by anyone; `ready`: what Apply would give; `done`: what Undo all would take back.
+ * @returns {{ acts: boolean, pending: boolean, owed: boolean, got: boolean, waiting: boolean, ready: object|null,
+ *   done: object|null, mine: object|null }}  `got`: given something by anyone; `ready`: what Apply would give; `done`:
+ *   what this user may take back (the row's Undo); `mine`: of that, what this user gave (the card's Undo, foot.mjs).
  */
 export function fillRow(card, row, state) {
   const { key, outcome, name } = row.dataset;
@@ -131,6 +138,9 @@ export function fillRow(card, row, state) {
   const applied = canApply ? taken?.applied : null;
   const effectsApplied = states.filter(s => !s.readonly).map(s => s.applied).filter(Boolean);
   const done = (applied || effectsApplied.length) ? { key, name, actor, applied, effects: effectsApplied } : null;
+  const myDamage = applied && appliedTo(card.record, actor).every(entry => !entry.by || (entry.by === game.user.id)) ? applied : null;
+  const myEffects = effectsApplied.filter(givenByMe);
+  const mine = (myDamage || myEffects.length) ? { key, name, actor, applied: myDamage, effects: myEffects } : null;
   const act = rowAct({ ready, done, calc });
   const owed = !!calc && matters(calc) && !taken.applied;
   const got = gaveTo(card, actor);
@@ -150,13 +160,14 @@ export function fillRow(card, row, state) {
     cell.append(...amountCell(engine, taken, act));
     if ( canApply ) drawer.append(damageSection(engine, key, taken));
   }
-  // A row with no amount (a card giving only effects) gets an icon button in its place, of its size.
-  else if ( act ) cell.append(actIcon(act));
+  // A row with no amount (a card giving only effects) gets an icon button in its place, of its size; kept, disabled,
+  // while no effect is chosen, so the effects don't move as they are toggled.
+  else if ( act || (known && states.some(s => !s.readonly)) ) cell.append(actIcon(act));
   landChanged(card.host, `amount:${key}`, cell.querySelector(".steady-rolls-digits"));
   landChanged(card.host, `save:${key}`, row.querySelector(":scope > .steady-rolls-outcome button.dice-roll .total"));
   if ( !wait ) drawEffects(states, { marks, drawer });
   readyOf.set(row, ready);
-  fillActions(row, who, drawer, { done, canEdit: state.canEdit, open: state.open === key, saves: isSaveCard(card.host) });
+  fillActions(row, who, drawer, { got, canEdit: state.canEdit, open: state.open === key, saves: isSaveCard(card.host) });
   setState(row, rowState({ got, known, owed, anyOn: states.some(s => s.on), something: !!calc || !!states.length }));
   // Declares which actor changes should redraw the card (redraw.mjs).
   const shows = cardShows(card);
@@ -165,7 +176,7 @@ export function fillRow(card, row, state) {
   if ( outcome && !isSaveCard(card.host) ) shows.add("ac");
   declare(row, actor, shows);
   const acts = row.dataset.access === "act";
-  return { acts, pending: wait === "pending", owed, got, waiting: acts && (wait === "pending"), ready, done };
+  return { acts, pending: wait === "pending", owed, got, waiting: acts && (wait === "pending"), ready, done, mine };
 }
 
 /** Animate a row's number when its text changed since this client last drew it; not on first draw. */
@@ -180,13 +191,21 @@ function landChanged(host, id, node) {
 /** What Apply would give each row, for its own Apply. */
 const readyOf = new WeakMap();
 
-/** The Apply (or Undo) of a row with no amount: an icon button the amount's size. */
+/**
+ * The Apply (or Undo) of a row with no amount: an icon button the amount's size, showing the action it takes. Without
+ * `act` (no effect chosen), Apply disabled: aria-disabled, so its tooltip still says why.
+ */
 function actIcon(act) {
-  const button = element("button", "steady-rolls-amount steady-rolls-amount-icon", { type: "button", ariaLabel: act.label });
-  button.append(glyph(act.kind));
+  const label = act?.label ?? localize("STEADY_ROLLS.Amount.NoneChosen");
+  const button = element("button", "steady-rolls-amount steady-rolls-amount-icon", { type: "button", ariaLabel: label });
+  button.append(glyph(act?.kind ?? "apply"));
+  button.dataset.tooltip = label;
+  if ( !act ) {
+    button.setAttribute("aria-disabled", "true");
+    return button;
+  }
   setState(button, (act.kind === "undo") ? "applied" : "apply");
   button.dataset.steadyRollsAct = act.kind;
-  button.dataset.tooltip = act.label;
   return button;
 }
 
@@ -212,8 +231,8 @@ function drawEffects(states, { marks, drawer }) {
   if ( given.length ) marks.append(effectStack(given, { limit: 2, folded: true }));
 }
 
-/** A row's avatar actions (undo once given, else remove) and its drawer openers. */
-function fillActions(row, who, drawer, { done, canEdit, open, saves = false }) {
+/** A row's avatar actions (remove, Shift held; refused once given: lockRemove) and its drawer openers. */
+function fillActions(row, who, drawer, { got, canEdit, open, saves = false }) {
   const { name } = row.dataset;
   const opens = !!drawer.textContent;
   // Reuse the chevron across fills so its turn transitions both ways.
@@ -225,8 +244,7 @@ function fillActions(row, who, drawer, { done, canEdit, open, saves = false }) {
     chevron.tabIndex = -1; // The name is the keyboard opener.
     who.append(chevron);
   }
-  if ( done ) who.append(undoButton(name, done.applied, done.effects));
-  else if ( canEdit ) who.append(quiet("fa-trash", format(`STEADY_ROLLS.Targets.${saves ? "RemoveSave" : "Remove"}`, { name }), "steady-rolls-remove"));
+  if ( canEdit ) who.append(lockRemove(quiet("fa-trash", "", "steady-rolls-remove"), { name, got, saves }));
   setOpen(drawer, open && opens);
   const caption = row.querySelector(".steady-rolls-name");
   caption?.toggleAttribute("data-steady-rolls-drawer", opens);
@@ -247,7 +265,32 @@ export function markGiven(card, list) {
     if ( pill.dataset.outcome && !isSaveCard(card.host) ) shows.add("ac");
     declare(pill, actor, shows);
     pill.ariaDescription = given ? localize("STEADY_ROLLS.Target.Given") : null;
+    pillEffects(card, pill, actor);
     const trash = pill.querySelector(".steady-rolls-remove");
-    if ( trash ) trash.ariaLabel = trash.dataset.tooltip = format(`STEADY_ROLLS.Targets.${isSaveCard(card.host) ? "RemoveSave" : "Remove"}`, { name: pill.dataset.name });
+    if ( trash ) lockRemove(trash, { name: pill.dataset.name, got: given, saves: isSaveCard(card.host) });
   }
+}
+
+/**
+ * A pill's effects, for who knows the card's item (access.mjs seesEffects "known"): given or still to come, a
+ * read-only stack after its mark; a pill otherwise shows none (its target's are not this user's to see).
+ */
+function pillEffects(card, pill, actor) {
+  pill.querySelector(":scope > .steady-rolls-effect-stack")?.remove();
+  const { outcome } = pill.dataset;
+  const missed = (outcome === "miss") || (outcome === "fumble");
+  const states = effectStates(card, { key: pill.dataset.key, actor, known: outcome !== "unknown", missed });
+  if ( states.length ) pill.append(effectStack(states, { limit: 2, still: true }));
+}
+
+/**
+ * Label a target's remove; once it was given something, refuse (aria-disabled, so its tooltip still shows): removed,
+ * its changes would stay on it with no row left to undo them from (list.mjs removes).
+ */
+function lockRemove(button, { name, got, saves }) {
+  const label = got ? localize("STEADY_ROLLS.Targets.UndoFirst") : format(`STEADY_ROLLS.Targets.${saves ? "RemoveSave" : "Remove"}`, { name });
+  button.ariaLabel = button.dataset.tooltip = label;
+  if ( got ) button.setAttribute("aria-disabled", "true");
+  else button.removeAttribute("aria-disabled");
+  return button;
 }

@@ -4,7 +4,7 @@
  * A "+" after a d20's modifiers, or at the end of each damage type's line, adds one; each shows as an
  * input chip (tinted, with its remove) where it counts.
  */
-import { attempt, element, localize, memoOf, quiet } from "./common.mjs";
+import { attempt, element, localize, memoOf, quiet, whileBusy } from "./common.mjs";
 import { replaceRoll } from "./modes.mjs";
 import { bonusesOf, breakdownsOf, buildD20, buildDamage, evaluateWith, locateResults } from "./rebuild.mjs";
 import { setModifierSum, totalModifiers } from "./labels.mjs";
@@ -247,10 +247,7 @@ function removeButton(message, index, bonus) {
   button.dataset.tooltip = "";
   button.addEventListener("click", event => {
     event.stopPropagation();
-    button.disabled = true;
-    // Refused or failed, the card isn't redrawn: the × works again.
-    attempt("remove the bonus", () => changeBonuses(message, index, "unbonus", list => list.filter(b => b.id !== bonus.id)))
-      .then(done => { if ( !done ) button.disabled = false; });
+    whileBusy(button, () => attempt("remove the bonus", () => changeBonuses(message, index, "unbonus", list => list.filter(b => b.id !== bonus.id))));
   });
   return button;
 }

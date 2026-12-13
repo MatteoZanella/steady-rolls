@@ -4,12 +4,11 @@
  * template its data and orchestrates a fill; picking.mjs says whom a card acts on, rows.mjs draws each row,
  * fold.mjs folds the list, foot.mjs draws the row of buttons under it.
  */
-import { attackSight, editsTargets, isRow, tierOf, visibleDamage } from "./access.mjs";
+import { attackSight, editsTargets, isRow, seesTarget, tierOf, visibleDamage } from "./access.mjs";
 import { onDefence, onMultiplier } from "./amounts.mjs";
-import { undoAll } from "./apply.mjs";
 import { changedAC, updateAC } from "./armor.mjs";
 import {
-  DAMAGE_TYPES, actorOf, attempt, format, hasDamage, isSaveCard, isUsage, localize, memoOf, named, summariesOn, targetKey, usageOf
+  DAMAGE_TYPES, actorOf, attempt, format, hasDamage, isBusy, isSaveCard, isUsage, localize, memoOf, named, summariesOn, targetKey, usageOf, whileBusy
 } from "./common.mjs";
 import { isRolling } from "./dice.mjs";
 import { onEffect } from "./effects.mjs";
@@ -126,10 +125,21 @@ function restOf(host, row) {
   return null;
 }
 
-/** A card's list for its template: full rows for targets this user may see into, pills for the rest. */
+/** A target's token, if its key is one (a target may be an actor alone). */
+function tokenOf(key) {
+  const document = fromUuidSync(key, { strict: false });
+  return (document?.documentName === "Token") ? document : null;
+}
+
+/** A card's list for its template: full rows for targets this user may see into, pills for the rest; none hidden from it. */
 export function targetList(host, rows = targetRows(host)) {
   if ( !rows ) return null;
-  const all = rows.map(row => ({ ...row, access: tierOf(actorOf(row.key)) }));
+  const seen = rows.filter(row => seesTarget(tokenOf(row.key))).map(row => ({ ...row, actor: actorOf(row.key) }));
+  // A deleted token stands for its actor, so it goes when another target already does.
+  const gone = row => row.actor && !tokenOf(row.key) && (row.key !== row.actor.uuid);
+  const all = seen
+    .filter((row, i) => !gone(row) || !seen.some((other, j) => (j !== i) && (other.actor === row.actor) && (!gone(other) || (j < i))))
+    .map(({ actor, ...row }) => ({ ...row, access: tierOf(actor) }));
   const full = row => isRow(row.access, row);
   return {
     rows: all.filter(full).map(row => ({ ...row, glance: glanceOf(row) })),
@@ -200,7 +210,8 @@ function fill(card) {
     return fill(card);
   }
   showFold(list, { foldable, folded });
-  fillApply(card, { ready, done, failed, pends });
+  const mine = rows.map(r => r.mine).filter(Boolean);
+  fillApply(card, { ready, mine, failed, pends, waits: rows.some(r => r.pending) });
 }
 
 function onDrawer(card, key) {
@@ -209,16 +220,18 @@ function onDrawer(card, key) {
   fill(card);
 }
 
-/** Disable the button until the redraw; re-enable on failure, since no redraw will come. */
+/** One at a time per button, busy until the task ends (common.mjs whileBusy). */
 function once(what, task) {
-  return async (card, key, button) => {
-    button.disabled = true;
-    const done = await attempt(what, async () => {
-      await task(card, key);
-      return true;
-    });
-    if ( !done ) button.disabled = false;
-  };
+  return (card, key, button) => whileBusy(button, () => attempt(what, () => task(card, key)));
+}
+
+const remove = once("remove the target", (card, key) => forget(card, key));
+
+/** A target given something is not removed: its changes would stay on it with nothing left to undo them from. */
+function removes(card, key, button) {
+  if ( isBusy(button) ) return;
+  if ( button.getAttribute("aria-disabled") !== "true" ) return remove(card, key, button);
+  ui.notifications.info("STEADY_ROLLS.Targets.UndoFirst", { localize: true });
 }
 
 /** Row controls the list handles, first match wins; others (a save's Roll) are dnd5e's. */
@@ -228,9 +241,8 @@ const ROW_ACTIONS = [
   [".steady-rolls-amount", onAmount],
   [".steady-rolls-drawer .multiplier-button", onMultiplier],
   [".steady-rolls-drawer button.steady-rolls-source", onDefence],
-  [".steady-rolls-undo", (card, key, button) => undoAll(card, [key], button)],
   [".steady-rolls-ac-refresh", once("update the armor class", (card, key) => updateAC(card.owner, key))],
-  [".steady-rolls-remove", once("remove the target", (card, key) => forget(card, key))]
+  [".steady-rolls-remove", removes]
 ];
 
 async function onClick(event, card) {
@@ -254,7 +266,7 @@ async function onClick(event, card) {
   // A bare click on a row: a save still to roll rolls it; otherwise it opens the drawer, like the name.
   const row = event.target.closest(".steady-rolls-target");
   const bare = row && !event.target.closest("button, [data-steady-rolls-drawer], .steady-rolls-drawer, a");
-  const roll = bare && row.querySelector(".steady-rolls-save:not([aria-busy])");
+  const roll = bare && row.querySelector(".steady-rolls-save:not([data-steady-rolls-busy])");
   if ( roll ) {
     event.stopPropagation();
     return roll.click();
